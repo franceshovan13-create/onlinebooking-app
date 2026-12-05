@@ -1,0 +1,56 @@
+export type Status = 'Pending' | 'In Progress' | 'Delayed' | 'Completed' | 'Cancelled';
+export type Role = 'customer' | 'staff' | 'mechanic';
+export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'jobs' | 'services' | 'customers';
+
+export type Profile = { id: string; email: string; full_name: string; role: Role };
+export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number };
+export type Service = { id: string; title: string; price: number; active: boolean };
+export type Day = { key: string; month: string; num: number; weekday: string };
+
+export type Booking = {
+  id: string;
+  ticket: string;
+  customer_id: string;
+  motorcycle_id: string;
+  service_title: string;
+  price: number;
+  service_date: string;
+  time_slot: string;
+  notes: string;
+  status: Status;
+  delay_reason: string;
+  mechanic_notes: string;
+  final_price: number | null;
+  final_odometer: number | null;
+  assigned_mechanic_id: string | null;
+  cancel_reason: string;
+  created_at: string;
+  updated_at: string;
+  motorcycles: { model: string; plate: string; odometer: number } | null;
+  profiles: { full_name: string; email: string } | null; // the customer
+  mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
+};
+
+export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null };
+export type TakenSlot = { service_date: string; time_slot: string };
+export type Flash = { type: 'error' | 'ok'; text: string };
+
+// Everything a screen needs, passed down from AppShell as one prop.
+export type AppCtx = {
+  profile: Profile;
+  isStaff: boolean; // front desk / admin
+  isMechanic: boolean;
+  people: Profile[]; // every account (staff only; empty for others)
+  bookings: Booking[];
+  bikes: Motorcycle[];
+  notices: Notice[];
+  services: Service[];
+  takenSlots: TakenSlot[];
+  activeBookings: Booking[];
+  completedBookings: Booking[];
+  closedBookings: Booking[];
+  sync: () => Promise<void>;
+  say: (type: 'error' | 'ok', text: string) => void;
+  go: (screen: Screen, opts?: { serviceId?: string }) => void;
+  bookServiceId: string | null; // service picked from Home's quick book, preselected in BookScreen
+};
