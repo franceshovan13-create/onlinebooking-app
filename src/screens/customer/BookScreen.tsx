@@ -119,7 +119,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
     );
   }
 
-  const check = <Ionicons name="checkmark-circle" size={24} color={colors.primary} />;
+  const check = <Ionicons name="checkmark-circle" size={24} color={colors.accentInk} />;
 
   const renderStep = (key: string) => {
     switch (key) {
@@ -313,6 +313,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
           title={step === LAST ? 'Confirm' : 'Next'}
           icon={step === LAST ? 'checkmark' : 'arrow-down'}
           iconRight
+          variant={step === LAST ? 'accent' : 'primary'}
           size="lg"
           disabled={!canNext}
           loading={working}
@@ -350,5 +351,5 @@ const w = StyleSheet.create({
   left: { flexDirection: 'row', alignItems: 'center' },
   dots: { flexDirection: 'row', alignItems: 'center' },
   dot: { width: 7, height: 7, borderRadius: radius.full, backgroundColor: colors.muted, marginRight: 5 },
-  dotActive: { width: 22, backgroundColor: colors.primary },
+  dotActive: { width: 22, backgroundColor: colors.accent },
 });

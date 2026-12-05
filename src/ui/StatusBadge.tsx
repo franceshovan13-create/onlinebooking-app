@@ -6,7 +6,7 @@ import { statusColors } from './theme';
 export function StatusBadge({ status }: { status: Status }) {
   const color = statusColors[status];
   return (
-    <View style={[styles.statusBadge, { backgroundColor: color + '22' }]}>
+    <View style={[styles.statusBadge, { backgroundColor: color + '1A' }]}>
       <Text style={[styles.statusBadgeText, { color }]}>{status}</Text>
     </View>
   );

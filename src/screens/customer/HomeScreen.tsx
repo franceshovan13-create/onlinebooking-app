@@ -143,7 +143,7 @@ const s = StyleSheet.create({
   photo: { width: '100%', height: 200, marginVertical: spacing.sm },
   dots: { flexDirection: 'row', justifyContent: 'center', marginBottom: spacing.sm },
   dot: { width: 6, height: 6, borderRadius: radius.full, backgroundColor: colors.muted, marginHorizontal: 3 },
-  dotOn: { width: 18, backgroundColor: colors.primary },
+  dotOn: { width: 18, backgroundColor: colors.accent },
   metrics: { flexDirection: 'row', marginTop: spacing.xs + 2 },
   metric: { flex: 1, backgroundColor: colors.bg, borderRadius: radius.md, padding: spacing.smd, marginRight: spacing.sm },
   metricLabel: { ...type.overline, color: colors.sub, fontWeight: '700', letterSpacing: 0 },

@@ -5,26 +5,30 @@ import type { TextStyle } from 'react-native';
 // The app is light-only (status bar is dark-content everywhere).
 
 export const colors = {
-  // surfaces
-  bg: '#F4F4F5', // screen background
+  // surfaces (cool-tinted neutrals)
+  bg: '#F3F5F9', // screen background
   card: '#FFFFFF', // cards, inputs, panels
-  soft: '#EDEDEF', // subtle fills: badges, secondary buttons, dividers
-  line: '#E4E4E7', // borders and hairlines
-  muted: '#D4D4D8', // inactive dots, timeline nodes
+  soft: '#EAEEF4', // subtle fills: badges, secondary buttons, dividers
+  line: '#E1E6EE', // borders and hairlines
+  muted: '#CBD2DD', // inactive dots, timeline nodes
 
   // text
-  ink: '#1B1C1E', // primary text
-  sub: '#6B7075', // secondary text
-  hint: '#9A9EA4', // placeholders, tertiary text
-  faint: '#C4C6CA', // unavailable text (closed calendar days)
+  ink: '#111A2E', // primary text (deep navy)
+  sub: '#5A6479', // secondary text
+  hint: '#8C95A8', // placeholders, tertiary text
+  faint: '#C2C9D5', // unavailable text (closed calendar days)
 
-  // brand (monochrome)
-  primary: '#202224', // main buttons, active states
-  primaryMuted: '#4B4F55', // secondary filled buttons
+  // brand: deep navy for actions, orange accent for highlights
+  primary: '#172554', // main buttons, avatars, hero cards
+  primaryMuted: '#3B4A6B', // secondary filled buttons
   onPrimary: '#FFFFFF', // text/icons on primary or any coloured fill
-  onPrimaryMuted: '#A1A5AB', // secondary text on dark surfaces
+  onPrimaryMuted: '#A9B4CC', // secondary text on dark surfaces
   onPrimaryFill: 'rgba(255,255,255,0.12)', // translucent pill on dark surfaces
   onPrimaryLine: 'rgba(255,255,255,0.14)', // divider on dark surfaces
+  accent: '#EA580C', // brand orange: fills behind white icons (book button, progress)
+  accentInk: '#C2410C', // orange text/icons on white (links, prices, active tab)
+  accentSoft: '#FFF1E7', // tinted fill for selected items
+  accentLine: '#FDCBA8', // border for selected items
 
   // feedback
   danger: '#DC2626',
@@ -33,20 +37,21 @@ export const colors = {
   success: '#16A34A',
   successInk: '#15803D',
   successSoft: '#F0FDF4',
-  successLine: '#DCFCE7',
+  successLine: '#BBF7D0',
   warning: '#B45309',
   warningSoft: '#FFFBEB',
 
-  backdrop: 'rgba(15,16,18,0.5)', // behind modals and the side menu
+  backdrop: 'rgba(10,16,32,0.5)', // behind modals and the side menu
 } as const;
 
-// Booking status colours (badges, dots). Text uses the colour, fills use it at low opacity.
+// Booking status colours (badges, dots). Text uses the colour, fills use it at low opacity,
+// so each shade is dark enough to read as text on white.
 export const statusColors = {
-  Pending: '#F59E0B',
-  'In Progress': '#1A73E8',
-  Delayed: '#EF4444',
-  Completed: '#16A34A',
-  Cancelled: '#94A3B8',
+  Pending: '#B45309',
+  'In Progress': '#2563EB',
+  Delayed: '#DC2626',
+  Completed: '#15803D',
+  Cancelled: '#64748B',
 } as const;
 
 // 4-point grid. 12 and 20 recur in the existing layouts, so they are named steps.
@@ -85,10 +90,11 @@ export const type = {
 
 // boxShadow strings (the legacy shadow*/elevation props are not used).
 export const shadows = {
-  card: '0 1px 2px rgba(0, 0, 0, 0.04)', // resting cards
-  soft: '0 10px 20px rgba(0, 0, 0, 0.07)', // hero cards
-  raised: '0 8px 12px rgba(0, 0, 0, 0.18)', // floating buttons
-  overlay: '0 -4px 14px rgba(0, 0, 0, 0.07)', // bottom tab bar
+  card: '0 1px 2px rgba(17, 26, 46, 0.04), 0 4px 12px rgba(17, 26, 46, 0.06)', // resting cards (no border, so the shadow defines the edge)
+  soft: '0 12px 24px rgba(17, 26, 46, 0.10)', // hero cards
+  raised: '0 8px 16px rgba(23, 37, 84, 0.25)', // floating buttons
+  accent: '0 8px 18px rgba(234, 88, 12, 0.35)', // the orange book button
+  overlay: '0 -4px 16px rgba(17, 26, 46, 0.08)', // bottom tab bar
 } as const;
 
 export const motion = {

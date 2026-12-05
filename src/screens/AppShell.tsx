@@ -158,7 +158,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
         ) : (
           <ScrollView style={styles.viewport} contentContainerStyle={{ paddingBottom: spacing.xl + 4 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {!loaded ? (
-              <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl + 8 }} />
+              <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xl + 8 }} />
             ) : (
               <>
                 {screen === 'home' && isCustomer && <HomeScreen ctx={ctx} />}

@@ -184,7 +184,7 @@ const s = StyleSheet.create({
   noteText: { ...type.body, fontWeight: '400', lineHeight: 21, marginTop: spacing.xs },
   activityRow: { flexDirection: 'row', marginTop: spacing.sm },
   activityLeft: { width: 22, alignItems: 'center' },
-  activityDot: { width: 10, height: 10, borderRadius: radius.full, backgroundColor: colors.primary, marginTop: spacing.xs },
+  activityDot: { width: 10, height: 10, borderRadius: radius.full, backgroundColor: colors.accent, marginTop: spacing.xs },
   activityLine: { flex: 1, width: 2, backgroundColor: colors.line, marginTop: spacing.xs },
   activityText: { ...type.label, fontWeight: '600' },
   activityTime: { ...type.caption, fontSize: 11, marginTop: 2 },

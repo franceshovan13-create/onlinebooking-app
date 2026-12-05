@@ -166,5 +166,5 @@ const s = StyleSheet.create({
   bottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing.lg, paddingTop: spacing.smd, paddingBottom: spacing.xl - 4 },
   dots: { flexDirection: 'row', alignItems: 'center' },
   dot: { width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.muted, marginRight: spacing.xs + 2 },
-  dotActive: { width: 28, backgroundColor: colors.primary },
+  dotActive: { width: 28, backgroundColor: colors.accent },
 });

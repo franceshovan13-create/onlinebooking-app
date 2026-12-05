@@ -8,6 +8,7 @@ type IconName = ComponentProps<typeof Ionicons>['name'];
 
 const variants = {
   primary: { bg: colors.primary, fg: colors.onPrimary, border: colors.primary },
+  accent: { bg: colors.accentInk, fg: colors.onPrimary, border: colors.accentInk }, // the one key action of a flow (confirm booking)
   secondary: { bg: colors.primaryMuted, fg: colors.onPrimary, border: colors.primaryMuted },
   soft: { bg: colors.soft, fg: colors.ink, border: colors.soft },
   outline: { bg: colors.card, fg: colors.ink, border: colors.line },
@@ -60,7 +61,7 @@ export function Button({ title, onPress, variant = 'primary', size = 'sm', icon,
           paddingVertical: z.paddingVertical,
           paddingHorizontal: z.paddingHorizontal,
           alignSelf: block ? 'stretch' : 'flex-start',
-          boxShadow: size === 'lg' && !disabled ? shadows.raised : undefined,
+          boxShadow: size === 'lg' && !disabled ? (variant === 'accent' ? shadows.accent : shadows.raised) : undefined,
           opacity: disabled ? 0.4 : pressed ? 0.75 : 1,
         },
         style, // callers may adjust layout (margins, flex), merged last

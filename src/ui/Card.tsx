@@ -14,11 +14,9 @@ const s = StyleSheet.create({
     padding: spacing.md + 2,
     borderRadius: radius.lg,
     borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: colors.line,
     marginBottom: spacing.smd,
     boxShadow: shadows.card,
   },
   muted: { backgroundColor: colors.bg, padding: spacing.smd + 2, borderRadius: radius.md, marginTop: spacing.smd, marginBottom: 0, boxShadow: undefined },
-  danger: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerLine, padding: spacing.smd + 2, borderRadius: radius.md, marginTop: spacing.smd, marginBottom: 0, boxShadow: undefined },
+  danger: { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerLine, padding: spacing.smd + 2, borderRadius: radius.md, marginTop: spacing.smd, marginBottom: 0, boxShadow: undefined },
 });

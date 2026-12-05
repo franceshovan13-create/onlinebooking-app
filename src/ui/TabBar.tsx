@@ -24,7 +24,7 @@ export function TabBar({ tabs, active, onSelect, center }: Props) {
     const on = active === t.key;
     return (
       <TouchableOpacity key={t.key} style={s.tab} onPress={() => onSelect(t.key)} accessibilityLabel={t.label}>
-        <Ionicons name={on ? t.icon : t.iconOff} size={22} color={on ? colors.ink : colors.hint} />
+        <Ionicons name={on ? t.icon : t.iconOff} size={22} color={on ? colors.accentInk : colors.hint} />
         <Text style={[s.label, on && s.labelOn]}>{t.label}</Text>
       </TouchableOpacity>
     );
@@ -59,18 +59,18 @@ const s = StyleSheet.create({
   },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%' },
   label: { fontSize: 11, fontWeight: '700', color: colors.hint, marginTop: 3 },
-  labelOn: { color: colors.ink },
+  labelOn: { color: colors.accentInk, fontWeight: '800' },
   centerSlot: { width: 84, alignItems: 'center', justifyContent: 'center', height: '100%' },
   plus: {
     width: 62,
     height: 62,
     borderRadius: 31,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: Platform.OS === 'web' ? -34 : -38,
     borderWidth: 5,
     borderColor: colors.bg,
-    boxShadow: shadows.raised,
+    boxShadow: shadows.accent,
   },
 });

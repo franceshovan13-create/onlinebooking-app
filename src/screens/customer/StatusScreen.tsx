@@ -67,7 +67,7 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
 
               {getSteps(b.status).map((step) => (
                 <View key={step.id} style={styles.timelineItemRow}>
-                  <View style={[styles.timelineStatusNode, { backgroundColor: step.done ? colors.primary : colors.muted }]} />
+                  <View style={[styles.timelineStatusNode, { backgroundColor: step.done ? colors.accent : colors.muted }]} />
                   <View style={styles.timelineContentCard}>
                     <Text style={[styles.timelineTaskText, { color: step.done ? colors.ink : colors.hint }]}>{step.task}</Text>
                   </View>

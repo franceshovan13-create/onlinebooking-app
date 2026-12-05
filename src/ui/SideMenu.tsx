@@ -76,8 +76,8 @@ export function SideMenu({ visible, onClose, profile, items, active, onSelect, o
               const on = active === it.key;
               return (
                 <TouchableOpacity key={it.key} style={[s.item, on && s.itemOn]} onPress={() => onSelect(it.key)}>
-                  <Ionicons name={it.icon} size={22} color={on ? colors.onPrimary : colors.ink} />
-                  <Text style={[s.itemText, on && { color: colors.onPrimary }]}>{it.label}</Text>
+                  <Ionicons name={it.icon} size={22} color={on ? colors.accentInk : colors.sub} />
+                  <Text style={[s.itemText, on && s.itemTextOn]}>{it.label}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -117,7 +117,8 @@ const s = StyleSheet.create({
   roleText: { fontSize: 10, fontWeight: '800', letterSpacing: 1, color: colors.ink },
   section: { fontSize: 11, fontWeight: '800', letterSpacing: 1.5, color: colors.hint, textTransform: 'uppercase', marginTop: 18, marginBottom: 6, marginLeft: 6 },
   item: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 14, borderRadius: 18, marginBottom: 2 },
-  itemOn: { backgroundColor: colors.primary },
+  itemOn: { backgroundColor: colors.accentSoft },
+  itemTextOn: { color: colors.accentInk, fontWeight: '800' },
   itemText: { fontSize: 15, fontWeight: '700', color: colors.ink, marginLeft: 14 },
   logout: { marginTop: 6 },
 });

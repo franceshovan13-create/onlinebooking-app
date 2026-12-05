@@ -49,7 +49,7 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
               <Text style={styles.timestampText}>{b.ticket}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={styles.viewLinkText}>View details</Text>
-                <Ionicons name="chevron-forward" size={14} color={colors.primary} style={{ marginLeft: 2, marginTop: 10 }} />
+                <Ionicons name="chevron-forward" size={14} color={colors.accentInk} style={{ marginLeft: 2, marginTop: 10 }} />
               </View>
             </View>
           </TouchableOpacity>
