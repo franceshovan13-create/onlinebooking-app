@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { peso } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Service } from '../../lib/types';
 import { Button, ButtonRow } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
-import { styles } from '../../ui/styles';
+import { ScreenHeader } from '../../ui/ScreenHeader';
+import { Section } from '../../ui/Section';
+import { Badge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
-import { colors, spacing } from '../../ui/theme';
+import { colors, spacing, type } from '../../ui/theme';
 
 type Edit = { title: string; price: string };
 
@@ -84,47 +86,60 @@ export function ServicesScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <Text style={styles.screenHeadingTitle}>Services & prices</Text>
-      <Text style={styles.screenSubDescription}>Changes apply to new bookings right away. Existing bookings keep their price.</Text>
+      <ScreenHeader title="Services & prices" subtitle="Changes apply to new bookings right away. Existing bookings keep their price." />
 
-      <Card style={{ marginBottom: spacing.mdl }}>
-        <Text style={styles.sectionTitle}>Add a service</Text>
-        <TextField label="Service name" placeholder="e.g. Change oil" value={newTitle} onChangeText={setNewTitle} maxLength={60} />
-        <TextField label="Price (₱)" placeholder="e.g. 350" value={newPrice} onChangeText={(t) => setNewPrice(cleanPrice(t))} keyboardType="numeric" />
-        <Button title="Add service" icon="add" disabled={working} onPress={addService} />
-      </Card>
+      <Section title="Add a service">
+        <Card>
+          <View style={v.twoCol}>
+            <TextField label="Service name" placeholder="e.g. Change oil" value={newTitle} onChangeText={setNewTitle} maxLength={60} style={{ flex: 2 }} />
+            <TextField label="Price (₱)" placeholder="350" value={newPrice} onChangeText={(t) => setNewPrice(cleanPrice(t))} keyboardType="numeric" style={{ flex: 1 }} />
+          </View>
+          <Button title="Add service" icon="add" disabled={working} onPress={addService} />
+        </Card>
+      </Section>
 
-      {services.length === 0 && <EmptyState title="No services yet" text="Add your first service above so customers can start booking." />}
+      <Section title={`All services (${services.length})`}>
+        {services.length === 0 && <EmptyState icon="pricetags-outline" title="No services yet" text="Add your first service above so customers can start booking." />}
 
-      {services.map((s) => {
-        const e = editOf(s);
-        const dirty = isDirty(s);
-        const tint = s.active ? colors.success : colors.hint;
-        return (
-          <Card key={s.id}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.trackingHeroBike}>{s.title}</Text>
-              <View style={[styles.statusBadge, { backgroundColor: tint + '22' }]}>
-                <Text style={[styles.statusBadgeText, { color: tint }]}>{s.active ? 'Active' : 'Hidden'}</Text>
+        {services.map((s) => {
+          const e = editOf(s);
+          const dirty = isDirty(s);
+          return (
+            <Card key={s.id} style={!s.active && v.hidden}>
+              <View style={v.head}>
+                <Text style={v.title} numberOfLines={1}>
+                  {s.title}
+                </Text>
+                <Badge label={s.active ? 'Bookable' : 'Hidden'} color={s.active ? colors.successInk : colors.sub} />
               </View>
-            </View>
-            <Text style={[styles.trackingHeroTask, { marginBottom: spacing.smd }]}>Current price: {peso(s.price)}</Text>
+              <Text style={v.price}>{peso(s.price)}</Text>
 
-            <TextField label="Name" value={e.title} onChangeText={(t) => setEdit(s, { title: t })} maxLength={60} />
-            <TextField label="Price (₱)" value={e.price} onChangeText={(t) => setEdit(s, { price: cleanPrice(t) })} keyboardType="numeric" />
-            <ButtonRow style={{ marginTop: 0 }}>
-              <Button title="Save changes" disabled={!dirty || working} onPress={() => saveService(s)} />
-              <Button
-                title={s.active ? 'Hide from customers' : 'Show to customers'}
-                variant="outline"
-                icon={s.active ? 'eye-off-outline' : 'eye-outline'}
-                disabled={working}
-                onPress={() => toggleService(s)}
-              />
-            </ButtonRow>
-          </Card>
-        );
-      })}
+              <View style={v.twoCol}>
+                <TextField label="Name" value={e.title} onChangeText={(t) => setEdit(s, { title: t })} maxLength={60} style={{ flex: 2 }} />
+                <TextField label="Price (₱)" value={e.price} onChangeText={(t) => setEdit(s, { price: cleanPrice(t) })} keyboardType="numeric" style={{ flex: 1 }} />
+              </View>
+              <ButtonRow style={{ marginTop: 0 }}>
+                <Button title="Save changes" disabled={!dirty || working} onPress={() => saveService(s)} />
+                <Button
+                  title={s.active ? 'Hide' : 'Show to customers'}
+                  variant="outline"
+                  icon={s.active ? 'eye-off-outline' : 'eye-outline'}
+                  disabled={working}
+                  onPress={() => toggleService(s)}
+                />
+              </ButtonRow>
+            </Card>
+          );
+        })}
+      </Section>
     </View>
   );
 }
+
+const v = StyleSheet.create({
+  twoCol: { flexDirection: 'row', gap: spacing.smd },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  title: { ...type.bodyStrong, flex: 1 },
+  price: { ...type.title, marginTop: spacing.xs, marginBottom: spacing.md },
+  hidden: { backgroundColor: colors.bg },
+});

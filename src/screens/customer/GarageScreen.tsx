@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { confirmAction } from '../../lib/confirm';
 import { SERVICE_INTERVAL_KM } from '../../lib/constants';
 import { digitsOnly } from '../../lib/format';
@@ -8,9 +8,10 @@ import type { AppCtx, Motorcycle } from '../../lib/types';
 import { BikeCard } from '../../ui/BikeCard';
 import { Button, ButtonRow } from '../../ui/Button';
 import { Card } from '../../ui/Card';
-import { styles } from '../../ui/styles';
+import { ScreenHeader } from '../../ui/ScreenHeader';
+import { Section } from '../../ui/Section';
 import { TextField } from '../../ui/TextField';
-import { spacing } from '../../ui/theme';
+import { spacing, type } from '../../ui/theme';
 
 // Customer tab: Garage (register motorcycles)
 export function GarageScreen({ ctx }: { ctx: AppCtx }) {
@@ -80,13 +81,12 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <Text style={styles.screenHeadingTitle}>My garage</Text>
-      <Text style={styles.screenSubDescription}>Register your motorcycles to book services for them.</Text>
+      <ScreenHeader title="My garage" subtitle="Register your motorcycles to book services for them." />
 
       {bikes.map((bike) =>
         editing?.id === bike.id ? (
           <Card key={bike.id}>
-            <Text style={styles.sectionTitle}>Edit motorcycle</Text>
+            <Text style={g.cardTitle}>Edit motorcycle</Text>
             <TextField label="Model" value={editing.model} onChangeText={(t) => setEditing({ ...editing, model: t })} maxLength={60} />
             <TextField
               label="Plate number"
@@ -95,7 +95,7 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
               autoCapitalize="characters"
               maxLength={15}
             />
-            <Text style={styles.helperText}>The odometer is updated by the shop after each service.</Text>
+            <Text style={g.helper}>The odometer is updated by the shop after each service.</Text>
             <ButtonRow style={{ marginTop: 0 }}>
               <Button title="Save" disabled={working} onPress={saveEdit} />
               <Button title="Cancel" variant="outline" onPress={() => setEditing(null)} />
@@ -117,8 +117,8 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
         )
       )}
 
-      <Card style={{ marginTop: spacing.sm }}>
-        <Text style={styles.sectionTitle}>Add a motorcycle</Text>
+      <Section title="Add a motorcycle" style={{ marginTop: spacing.sm }}>
+      <Card>
         <TextField label="Model" placeholder="e.g. 2022 Yamaha MT-07" value={bikeModel} onChangeText={setBikeModel} maxLength={60} />
         <TextField label="Plate number" placeholder="e.g. ABC 1234" value={bikePlate} onChangeText={setBikePlate} autoCapitalize="characters" maxLength={15} />
         <TextField
@@ -128,8 +128,14 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
           onChangeText={(t) => setBikeOdo(digitsOnly(t).slice(0, 7))}
           keyboardType="numeric"
         />
-        <Button title="Save motorcycle" size="md" block loading={working} onPress={addBike} />
+        <Button title="Save motorcycle" icon="add" size="md" block loading={working} onPress={addBike} />
       </Card>
+      </Section>
     </View>
   );
 }
+
+const g = StyleSheet.create({
+  cardTitle: { ...type.headline, marginBottom: spacing.md },
+  helper: { ...type.caption, marginTop: -spacing.xs, marginBottom: spacing.xs },
+});

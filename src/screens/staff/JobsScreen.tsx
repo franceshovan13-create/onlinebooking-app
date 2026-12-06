@@ -1,19 +1,21 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ComponentProps, ReactNode } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
 import { TIME_SLOTS } from '../../lib/constants';
-import { digitsOnly, labelFromKey, peso, toDay } from '../../lib/format';
+import { digitsOnly, formatPhone, labelFromKey, peso, toDay } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking } from '../../lib/types';
+import { Banner } from '../../ui/Banner';
 import { Button, ButtonRow } from '../../ui/Button';
-import { Card } from '../../ui/Card';
+import { Card, Divider } from '../../ui/Card';
 import { Chip } from '../../ui/Chip';
 import { EmptyState } from '../../ui/EmptyState';
+import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { styles } from '../../ui/styles';
 import { TextField } from '../../ui/TextField';
-import { colors, radius, spacing } from '../../ui/theme';
+import { colors, radius, spacing, type } from '../../ui/theme';
 
 type JobForm = { delay: string; odo: string; price: string; note: string | null; cancel: string };
 const EMPTY_FORM: JobForm = { delay: '', odo: '', price: '', note: null, cancel: '' };
@@ -142,20 +144,20 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <Text style={styles.screenHeadingTitle}>{isMechanic ? 'My jobs' : 'Jobs'}</Text>
-      <Text style={styles.screenSubDescription}>
-        {isMechanic ? 'Jobs assigned to you, earliest first. Customers see your updates instantly.' : 'Open bookings, earliest first. Customers see changes instantly.'}
-      </Text>
+      <ScreenHeader
+        title={isMechanic ? 'My jobs' : 'Jobs'}
+        subtitle={isMechanic ? 'Assigned to you, earliest first. Customers see your updates instantly.' : 'Open bookings, earliest first. Customers see changes instantly.'}
+      />
 
-      <View style={f.chips}>
-        {filters.map((x) => {
-          const count = jobsSorted.filter((b) => matches(b, x.key)).length;
-          return <Chip key={x.key} label={count > 0 ? `${x.label} (${count})` : x.label} selected={filter === x.key} onPress={() => setFilter(x.key)} />;
-        })}
-      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={f.chipScroll} contentContainerStyle={f.chips}>
+        {filters.map((x) => (
+          <Chip key={x.key} label={x.label} count={jobsSorted.filter((b) => matches(b, x.key)).length} selected={filter === x.key} onPress={() => setFilter(x.key)} />
+        ))}
+      </ScrollView>
 
       {jobsInOrder.length === 0 && (
         <EmptyState
+          icon="clipboard-outline"
           title={filter === 'all' ? 'No active jobs' : `Nothing in ${filters.find((x) => x.key === filter)?.label}`}
           text={isMechanic ? 'Jobs assigned to you will appear here automatically.' : 'New bookings will appear here automatically.'}
         />
@@ -167,121 +169,134 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
         const noteDirty = form.note !== null && form.note.trim() !== b.mechanic_notes;
         const open = b.status === 'In Progress' || b.status === 'Delayed';
         return (
-          <Card key={b.id}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.trackingHeroBike}>{b.service_title}</Text>
+          <Card key={b.id} style={{ marginBottom: spacing.md }}>
+            <View style={f.head}>
+              <Text style={f.when}>
+                {labelFromKey(b.service_date)} · {b.time_slot}
+              </Text>
               <StatusBadge status={b.status} />
             </View>
-            <Text style={styles.trackingHeroTask}>{b.profiles?.full_name} · {b.profiles?.email}</Text>
-            <Text style={styles.trackingHeroTask}>
-              {b.motorcycles?.model} ({b.motorcycles?.plate}) · {b.motorcycles?.odometer.toLocaleString()} km
-            </Text>
-            <Text style={styles.timestampText}>
-              {labelFromKey(b.service_date)}, {b.time_slot} · {b.ticket} · Est. {peso(b.price)}
-            </Text>
+            <Text style={f.title}>{b.service_title}</Text>
+
+            <View style={f.meta}>
+              <Meta icon="person-outline" text={b.profiles?.full_name ?? '-'} sub={b.profiles?.email} />
+              <Meta
+                icon="call-outline"
+                text={b.profiles?.phone ? formatPhone(b.profiles.phone) : 'No mobile number'}
+                sub={b.profiles?.address || undefined}
+                onPress={b.profiles?.phone ? () => Linking.openURL(`tel:${b.profiles?.phone}`) : undefined}
+              />
+              <Meta
+                icon="bicycle-outline"
+                text={`${b.motorcycles?.model ?? '-'} · ${b.motorcycles?.plate ?? ''}`}
+                sub={`${b.motorcycles?.odometer.toLocaleString() ?? 0} km`}
+              />
+              <Meta icon="pricetag-outline" text={`Est. ${peso(b.price)}`} sub={b.ticket} />
+            </View>
+
+            {isOverdue(b) && <Banner type="error" title="Overdue" text={`Booked for ${labelFromKey(b.service_date)} but not started.`} style={f.banner} />}
+            {b.status === 'Delayed' && <Banner type="warning" title="Delayed" text={b.delay_reason} style={f.banner} />}
+            {!!b.notes && <Banner type="info" title="Customer notes" text={b.notes} style={f.banner} />}
 
             {isStaff && (
-              <View style={f.assignRow}>
-                <Ionicons name="person-circle-outline" size={18} color={colors.sub} />
-                <Text style={f.assignText}>{b.mechanic?.full_name ?? 'No mechanic assigned'}</Text>
-                <Pressable onPress={() => setAssigningId(assigningId === b.id ? null : b.id)} disabled={working} hitSlop={8} accessibilityRole="button">
-                  <Text style={f.link}>{assigningId === b.id ? 'Close' : b.assigned_mechanic_id ? 'Change' : 'Assign'}</Text>
-                </Pressable>
-              </View>
+              <>
+                <Divider />
+                <View style={f.assignRow}>
+                  <Text style={f.assignLabel}>Mechanic</Text>
+                  <Text style={[f.assignText, !b.mechanic && { color: colors.hint }]} numberOfLines={1}>
+                    {b.mechanic?.full_name ?? 'Not assigned'}
+                  </Text>
+                  <Pressable onPress={() => setAssigningId(assigningId === b.id ? null : b.id)} disabled={working} hitSlop={8} accessibilityRole="button">
+                    <Text style={f.link}>{assigningId === b.id ? 'Close' : b.assigned_mechanic_id ? 'Change' : 'Assign'}</Text>
+                  </Pressable>
+                </View>
+              </>
             )}
             {isStaff && assigningId === b.id && (
               <View style={f.pickList}>
-                {mechanics.length === 0 && <Text style={[styles.helperText, { padding: spacing.smd, marginBottom: 0 }]}>No mechanics yet. Open Customers and make an account a mechanic.</Text>}
-                {mechanics.map((m) => {
+                {mechanics.length === 0 && <Text style={f.pickEmpty}>No mechanics yet. Open Customers and make an account a mechanic.</Text>}
+                {mechanics.map((m, i) => {
                   const current = m.id === b.assigned_mechanic_id;
                   return (
                     <Pressable
                       key={m.id}
-                      style={({ pressed }) => [f.pickItem, pressed && { backgroundColor: colors.bg }]}
+                      style={({ pressed }) => [f.pickItem, i > 0 && f.pickDivider, pressed && { backgroundColor: colors.soft }]}
                       onPress={() => assign(b, m.id)}
                       disabled={working}
                       accessibilityRole="button"
                       accessibilityState={{ selected: current }}
                     >
-                      <Text style={[f.pickText, current && { fontWeight: '900' }]}>
+                      <Text style={[f.pickText, current && { fontWeight: '700' }]}>
                         {m.full_name}
                         {m.role === 'staff' ? ' (staff)' : ''}
                       </Text>
-                      {current && <Ionicons name="checkmark" size={18} color={colors.ink} />}
+                      {current && <Ionicons name="checkmark" size={18} color={colors.primary} />}
                     </Pressable>
                   );
                 })}
                 {!!b.assigned_mechanic_id && (
-                  <Pressable style={f.pickItem} onPress={() => assign(b, null)} disabled={working} accessibilityRole="button">
-                    <Text style={[f.pickText, { color: colors.sub }]}>Remove assignment</Text>
+                  <Pressable style={[f.pickItem, f.pickDivider]} onPress={() => assign(b, null)} disabled={working} accessibilityRole="button">
+                    <Text style={[f.pickText, { color: colors.dangerInk }]}>Remove assignment</Text>
                   </Pressable>
                 )}
               </View>
             )}
 
-            {isOverdue(b) && (
-              <View style={styles.delayBox}>
-                <Text style={styles.delayText}>Overdue: booked for {labelFromKey(b.service_date)} but not started.</Text>
-              </View>
-            )}
-            {!!b.notes && <Text style={styles.historyNotes}>Customer notes: {b.notes}</Text>}
-            {b.status === 'Delayed' && (
-              <View style={styles.delayBox}>
-                <Text style={styles.delayText}>Delayed: {b.delay_reason}</Text>
-              </View>
-            )}
-
             {(b.status === 'Pending' || b.status === 'Delayed') && (
-              <ButtonRow>
-                <Button
-                  title={b.status === 'Pending' ? 'Start work' : 'Resume work'}
-                  icon="play"
-                  disabled={working}
-                  onPress={() => update(b.id, { status: 'In Progress' })}
-                />
-              </ButtonRow>
+              <Button
+                title={b.status === 'Pending' ? 'Start work' : 'Resume work'}
+                icon="play"
+                size="md"
+                block
+                disabled={working}
+                onPress={() => update(b.id, { status: 'In Progress' })}
+                style={{ marginTop: spacing.md }}
+              />
             )}
 
             {open && (
-              <Card tone="muted">
+              <Panel title="Progress note" hint="Visible to the customer">
                 <TextField
-                  label="Progress note (visible to the customer)"
                   placeholder="What has been done so far, parts replaced, advice..."
+                  accessibilityLabel="Progress note"
                   value={noteValue}
                   onChangeText={(t) => setField(b.id, 'note', t)}
                   multiline
                   maxLength={500}
                 />
                 <Button title="Save note" variant="outline" disabled={!noteDirty || working} onPress={() => saveNote(b)} />
-              </Card>
+              </Panel>
             )}
 
             {b.status === 'In Progress' && (
-              <Card tone="muted">
-                <TextField label="Delay reason" placeholder="e.g. Waiting for parts" value={form.delay} onChangeText={(t) => setField(b.id, 'delay', t)} maxLength={120} />
-                <Button title="Mark delayed" variant="warning" icon="time-outline" disabled={working} onPress={() => markDelayed(b)} />
-              </Card>
+              <Panel title="Report a delay">
+                <TextField placeholder="e.g. Waiting for parts" accessibilityLabel="Delay reason" value={form.delay} onChangeText={(t) => setField(b.id, 'delay', t)} maxLength={120} />
+                <Button title="Mark delayed" variant="outline" icon="time-outline" disabled={working} onPress={() => markDelayed(b)} />
+              </Panel>
             )}
 
             {open && (
-              <Card tone="muted">
-                <Text style={[styles.summaryTitle, { marginBottom: spacing.sm }]}>Complete this job</Text>
-                <TextField
-                  label="Final odometer (km)"
-                  placeholder={`Current: ${b.motorcycles?.odometer ?? 0}`}
-                  value={form.odo}
-                  onChangeText={(t) => setField(b.id, 'odo', digitsOnly(t).slice(0, 7))}
-                  keyboardType="numeric"
-                />
-                <TextField
-                  label="Final price (₱)"
-                  placeholder={String(b.price)}
-                  value={form.price}
-                  onChangeText={(t) => setField(b.id, 'price', t.replace(/[^0-9.]/g, ''))}
-                  keyboardType="numeric"
-                />
-                <Button title="Mark completed" variant="success" icon="checkmark" disabled={working} onPress={() => markCompleted(b)} />
-              </Card>
+              <Panel title="Complete this job">
+                <View style={f.twoCol}>
+                  <TextField
+                    label="Final odometer (km)"
+                    placeholder={`Now ${b.motorcycles?.odometer ?? 0}`}
+                    value={form.odo}
+                    onChangeText={(t) => setField(b.id, 'odo', digitsOnly(t).slice(0, 7))}
+                    keyboardType="numeric"
+                    style={{ flex: 1 }}
+                  />
+                  <TextField
+                    label="Final price (₱)"
+                    placeholder={String(b.price)}
+                    value={form.price}
+                    onChangeText={(t) => setField(b.id, 'price', t.replace(/[^0-9.]/g, ''))}
+                    keyboardType="numeric"
+                    style={{ flex: 1 }}
+                  />
+                </View>
+                <Button title="Mark completed" variant="success" icon="checkmark" size="md" block disabled={working} onPress={() => markCompleted(b)} />
+              </Panel>
             )}
 
             {isStaff && cancellingId !== b.id && (
@@ -290,11 +305,11 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                   setCancellingId(b.id);
                   if (isOverdue(b) && !form.cancel) setField(b.id, 'cancel', 'No-show');
                 }}
-                style={{ marginTop: spacing.md, alignSelf: 'flex-start' }}
+                style={f.cancelLink}
                 hitSlop={8}
                 accessibilityRole="button"
               >
-                <Text style={[f.link, { color: colors.danger }]}>{isOverdue(b) ? 'Mark as no-show' : 'Cancel booking'}</Text>
+                <Text style={[f.link, { color: colors.dangerInk }]}>{isOverdue(b) ? 'Mark as no-show' : 'Cancel booking'}</Text>
               </Pressable>
             )}
             {isStaff && cancellingId === b.id && (
@@ -319,12 +334,64 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
   );
 }
 
+// Icon + main line + faint second line, for the job summary.
+// onPress makes the main line a link (used for tap-to-call).
+function Meta({ icon, text, sub, onPress }: { icon: ComponentProps<typeof Ionicons>['name']; text: string; sub?: string; onPress?: () => void }) {
+  return (
+    <View style={f.metaRow}>
+      <Ionicons name={icon} size={16} color={colors.hint} style={{ marginTop: 1 }} />
+      <View style={{ flex: 1 }}>
+        {onPress ? (
+          <Pressable onPress={onPress} accessibilityRole="link" hitSlop={6}>
+            <Text style={[f.metaText, f.metaLink]}>{text}</Text>
+          </Pressable>
+        ) : (
+          <Text style={f.metaText}>{text}</Text>
+        )}
+        {!!sub && <Text style={f.metaSub}>{sub}</Text>}
+      </View>
+    </View>
+  );
+}
+
+// One action block inside a job card, separated by a hairline.
+function Panel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <View style={f.panel}>
+      <View style={f.panelHead}>
+        <Text style={f.panelTitle}>{title}</Text>
+        {!!hint && <Text style={f.panelHint}>{hint}</Text>}
+      </View>
+      {children}
+    </View>
+  );
+}
+
 const f = StyleSheet.create({
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
-  assignRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2, marginTop: spacing.smd, paddingTop: spacing.smd, borderTopWidth: 1, borderTopColor: colors.soft },
-  assignText: { fontSize: 13, fontWeight: '700', color: colors.ink, flex: 1 },
-  link: { fontSize: 13, fontWeight: '800', color: colors.ink },
+  chipScroll: { marginHorizontal: -spacing.mdl, marginBottom: spacing.md },
+  chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.mdl },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  when: { ...type.caption, color: colors.sub, fontWeight: '600', flex: 1 },
+  title: { ...type.title, fontSize: 18, marginTop: spacing.sm },
+  meta: { marginTop: spacing.smd, gap: spacing.sm },
+  metaRow: { flexDirection: 'row', gap: spacing.sm },
+  metaText: { ...type.label, fontWeight: '500' },
+  metaLink: { color: colors.accentInk },
+  metaSub: { ...type.caption, marginTop: 1 },
+  banner: { marginTop: spacing.smd },
+  assignRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  assignLabel: { ...type.caption, color: colors.sub },
+  assignText: { ...type.label, flex: 1 },
+  link: { ...type.label, color: colors.accentInk },
   pickList: { marginTop: spacing.sm, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: 'hidden' },
-  pickItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: spacing.smd, paddingHorizontal: spacing.md - 2, borderBottomWidth: 1, borderBottomColor: colors.soft },
-  pickText: { fontSize: 14, fontWeight: '600', color: colors.ink },
+  pickEmpty: { ...type.subhead, padding: spacing.smd },
+  pickItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: spacing.smd, paddingHorizontal: spacing.smd + 2 },
+  pickDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  pickText: { ...type.label, fontWeight: '500' },
+  panel: { marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  panelHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: spacing.sm + 2 },
+  panelTitle: type.label,
+  panelHint: type.caption,
+  twoCol: { flexDirection: 'row', gap: spacing.smd },
+  cancelLink: { marginTop: spacing.md, alignSelf: 'flex-start' },
 });

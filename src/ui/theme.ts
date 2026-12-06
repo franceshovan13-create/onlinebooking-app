@@ -3,58 +3,69 @@ import type { TextStyle } from 'react-native';
 // The one source of design values for MotoCare. Screens and components import
 // from here; never hardcode a hex colour, radius or font size elsewhere.
 // The app is light-only (status bar is dark-content everywhere).
+//
+// Look: flat and quiet. White surfaces on a near-white background, hairline
+// borders instead of shadows, near-black for actions, mint green for highlights.
 
 export const colors = {
-  // surfaces (cool-tinted neutrals)
-  bg: '#F3F5F9', // screen background
+  // surfaces (soft neutral greys with a hint of green)
+  bg: '#F2F4F2', // screen background
   card: '#FFFFFF', // cards, inputs, panels
-  soft: '#EAEEF4', // subtle fills: badges, secondary buttons, dividers
-  line: '#E1E6EE', // borders and hairlines
-  muted: '#CBD2DD', // inactive dots, timeline nodes
+  soft: '#ECEFEC', // subtle fills: badges, soft buttons, pressed rows
+  line: '#E2E6E2', // borders and hairlines
+  muted: '#CFD5D0', // inactive dots, timeline nodes, progress track
 
   // text
-  ink: '#111A2E', // primary text (deep navy)
-  sub: '#5A6479', // secondary text
-  hint: '#8C95A8', // placeholders, tertiary text
-  faint: '#C2C9D5', // unavailable text (closed calendar days)
+  ink: '#0E1411', // primary text (green-black)
+  sub: '#5C665F', // secondary text
+  hint: '#98A19A', // placeholders, tertiary text
+  faint: '#CBD1CC', // unavailable text (closed calendar days)
 
-  // brand: deep navy for actions, orange accent for highlights
-  primary: '#172554', // main buttons, avatars, hero cards
-  primaryMuted: '#3B4A6B', // secondary filled buttons
-  onPrimary: '#FFFFFF', // text/icons on primary or any coloured fill
-  onPrimaryMuted: '#A9B4CC', // secondary text on dark surfaces
-  onPrimaryFill: 'rgba(255,255,255,0.12)', // translucent pill on dark surfaces
-  onPrimaryLine: 'rgba(255,255,255,0.14)', // divider on dark surfaces
-  accent: '#EA580C', // brand orange: fills behind white icons (book button, progress)
-  accentInk: '#C2410C', // orange text/icons on white (links, prices, active tab)
-  accentSoft: '#FFF1E7', // tinted fill for selected items
-  accentLine: '#FDCBA8', // border for selected items
+  // brand: near-black for actions and selected states, mint green for highlights
+  primary: '#121A15', // main buttons, avatars, selected chips/days/slots
+  primaryMuted: '#2B342E', // secondary filled buttons
+  primarySoft: '#EEF1EE', // tinted fill behind icons, selected option cards
+  onPrimary: '#FFFFFF', // text/icons on primary or any dark fill
+  onPrimaryFill: 'rgba(255,255,255,0.18)', // translucent pill on a dark fill
+  onPrimaryMuted: '#9AA69E', // secondary text on dark surfaces
+  onPrimaryLine: 'rgba(255,255,255,0.12)', // hairlines and progress track on dark surfaces
+  onPrimaryWarn: '#FCD34D', // service reminder text on dark surfaces
+  accent: '#8BEA9F', // mint: key action buttons, progress, active dots (fill only, never text on white)
+  onAccent: '#0E1411', // text/icons on the mint fill
+  accentInk: '#15803D', // green text/icons on white (links, "Done", tags)
+  accentSoft: '#E9FBEE', // tinted fill for highlighted items
+  accentLine: '#B9F0C7', // border for highlighted items
 
   // feedback
   danger: '#DC2626',
+  dangerInk: '#B91C1C',
   dangerSoft: '#FEF2F2',
-  dangerLine: '#FCA5A5',
+  dangerLine: '#FECACA',
   success: '#16A34A',
   successInk: '#15803D',
   successSoft: '#F0FDF4',
   successLine: '#BBF7D0',
   warning: '#B45309',
   warningSoft: '#FFFBEB',
+  warningLine: '#FDE68A',
+  info: '#1D4ED8',
+  infoSoft: '#EFF6FF',
+  infoLine: '#BFDBFE',
 
-  backdrop: 'rgba(10,16,32,0.5)', // behind modals and the side menu
+  backdrop: 'rgba(14,20,17,0.4)', // behind modals
 } as const;
 
 // Booking status colours (badges, dots). Text uses the colour, fills use it at low opacity,
 // so each shade is dark enough to read as text on white.
 export const statusColors = {
   Pending: '#B45309',
-  'In Progress': '#2563EB',
+  'In Progress': '#1D4ED8',
   Delayed: '#DC2626',
   Completed: '#15803D',
   Cancelled: '#64748B',
 } as const;
 
-// 4-point grid. 12 and 20 recur in the existing layouts, so they are named steps.
+// 4-point grid. 12 and 20 recur in the layouts, so they are named steps.
 export const spacing = {
   xs: 4,
   sm: 8,
@@ -67,34 +78,32 @@ export const spacing = {
 } as const;
 
 export const radius = {
-  sm: 8, // small badges
-  md: 14, // inputs inside cards, list groups
-  lg: 22, // cards and panels
-  xl: 30, // hero cards, side menu, tab bar
+  sm: 6, // small badges
+  md: 10, // inputs, buttons, list rows
+  lg: 16, // cards and panels
+  xl: 20, // large media
   full: 999, // pills, chips, round buttons
 } as const;
 
 // Text styles. Use these instead of raw font sizes.
 export const type = {
-  hero: { fontSize: 32, fontWeight: '900', color: colors.ink, letterSpacing: -0.8, lineHeight: 38 }, // big page titles (welcome, login, home)
-  display: { fontSize: 28, fontWeight: '900', color: colors.ink, letterSpacing: -0.6 },
-  title: { fontSize: 22, fontWeight: '800', color: colors.ink, letterSpacing: -0.4 },
-  headline: { fontSize: 16, fontWeight: '800', color: colors.ink },
-  body: { fontSize: 14, fontWeight: '500', color: colors.ink },
-  bodyStrong: { fontSize: 14, fontWeight: '700', color: colors.ink },
-  subhead: { fontSize: 13, fontWeight: '500', color: colors.sub },
-  label: { fontSize: 13, fontWeight: '700', color: colors.ink },
-  caption: { fontSize: 12, fontWeight: '600', color: colors.hint },
-  overline: { fontSize: 11, fontWeight: '800', color: colors.hint, letterSpacing: 2 },
+  hero: { fontSize: 30, fontWeight: '700', color: colors.ink, letterSpacing: -0.6, lineHeight: 36 }, // welcome / login titles
+  display: { fontSize: 26, fontWeight: '700', color: colors.ink, letterSpacing: -0.5, lineHeight: 32 }, // screen titles
+  title: { fontSize: 20, fontWeight: '700', color: colors.ink, letterSpacing: -0.3 },
+  headline: { fontSize: 16, fontWeight: '600', color: colors.ink },
+  body: { fontSize: 15, fontWeight: '400', color: colors.ink, lineHeight: 21 },
+  bodyStrong: { fontSize: 15, fontWeight: '600', color: colors.ink },
+  subhead: { fontSize: 14, fontWeight: '400', color: colors.sub, lineHeight: 20 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.ink },
+  caption: { fontSize: 12, fontWeight: '500', color: colors.hint },
+  overline: { fontSize: 12, fontWeight: '600', color: colors.sub, letterSpacing: 0.4, textTransform: 'uppercase' },
 } as const satisfies Record<string, TextStyle>;
 
 // boxShadow strings (the legacy shadow*/elevation props are not used).
+// Kept minimal: most surfaces use a hairline border instead.
 export const shadows = {
-  card: '0 1px 2px rgba(17, 26, 46, 0.04), 0 4px 12px rgba(17, 26, 46, 0.06)', // resting cards (no border, so the shadow defines the edge)
-  soft: '0 12px 24px rgba(17, 26, 46, 0.10)', // hero cards
-  raised: '0 8px 16px rgba(23, 37, 84, 0.25)', // floating buttons
-  accent: '0 8px 18px rgba(234, 88, 12, 0.35)', // the orange book button
-  overlay: '0 -4px 16px rgba(17, 26, 46, 0.08)', // bottom tab bar
+  card: '0 1px 2px rgba(15, 23, 42, 0.04)', // resting cards (with a border)
+  raised: '0 4px 12px rgba(15, 23, 42, 0.08)', // floating elements
 } as const;
 
 export const motion = {

@@ -1,22 +1,24 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
-import { digitsOnly, labelFromKey, peso } from '../../lib/format';
+import { digitsOnly, formatPhone, labelFromKey, peso } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking, Motorcycle, Profile } from '../../lib/types';
+import { Avatar } from '../../ui/Avatar';
 import { Button, ButtonRow } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
+import { ListGroup, ListRow } from '../../ui/List';
+import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { styles } from '../../ui/styles';
 import { TextField } from '../../ui/TextField';
-import { colors, radius, spacing } from '../../ui/theme';
+import { colors, radius, spacing, type } from '../../ui/theme';
 import { HistoryDetail } from '../shared/HistoryDetail';
 
 type BikeEdit = { model: string; plate: string; odometer: string; next: string };
 
-// Staff tab: Customers & motorcycles. Find a customer by name, email or plate,
+// Staff tab: Customers & motorcycles. Find a customer by name, email, phone or plate,
 // see every motorcycle with its full service history, and correct records.
 export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
   const { people, bikes, bookings, profile: me, say, sync } = ctx;
@@ -41,6 +43,7 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
         !q ||
         p.full_name.toLowerCase().includes(q) ||
         p.email.toLowerCase().includes(q) ||
+        (!!digitsOnly(q) && p.phone.includes(digitsOnly(q))) ||
         bikesOf(p.id).some((b) => b.plate.toLowerCase().replace(/\s/g, '').includes(q.replace(/\s/g, '')))
     );
 
@@ -98,92 +101,113 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <Text style={styles.screenHeadingTitle}>Customers</Text>
-      <Text style={styles.screenSubDescription}>Search by name, email or plate number to see a customer&apos;s motorcycles and service history.</Text>
+      <ScreenHeader title="Customers" subtitle="Find a customer by name, email, mobile or plate number." />
 
-      <View style={c.searchBox}>
-        <Ionicons name="search" size={18} color={colors.hint} />
-        <TextInput
-          style={c.searchInput}
-          placeholder="Name, email or plate"
-          placeholderTextColor={colors.hint}
-          value={query}
-          onChangeText={setQuery}
-          autoCapitalize="none"
-          autoCorrect={false}
+      <TextField
+        icon="search"
+        placeholder="Name, email, mobile or plate"
+        accessibilityLabel="Search customers"
+        value={query}
+        onChangeText={setQuery}
+        autoCapitalize="none"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+      />
+
+      {list.length === 0 && (
+        <EmptyState
+          icon={q ? 'search-outline' : 'people-outline'}
+          title={q ? 'No matches' : 'No customers yet'}
+          text={q ? 'Try another name, email, mobile or plate.' : 'Customers appear here after they sign up.'}
         />
-        {!!query && (
-          <TouchableOpacity onPress={() => setQuery('')} accessibilityLabel="Clear search">
-            <Ionicons name="close-circle" size={18} color={colors.hint} />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {list.length === 0 && <EmptyState title={q ? 'No matches' : 'No customers yet'} text={q ? 'Try another name, email or plate.' : 'Customers appear here after they sign up.'} />}
+      )}
 
       {list.map((p) => {
         const theirBikes = bikesOf(p.id);
         const open = openId === p.id;
         return (
-          <Card key={p.id}>
-            <TouchableOpacity onPress={() => setOpenId(open ? null : p.id)} accessibilityState={{ expanded: open }}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.trackingHeroBike}>{p.full_name}</Text>
-                {p.role === 'mechanic' && (
-                  <View style={styles.badgeContainer}>
-                    <Text style={styles.activeBadgeText}>MECHANIC</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={styles.trackingHeroTask}>{p.email}</Text>
-              <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                <Text style={styles.timestampText}>
-                  {theirBikes.length} motorcycle{theirBikes.length === 1 ? '' : 's'}
-                  {theirBikes.length > 0 ? ` · ${theirBikes.map((b) => b.plate).join(', ')}` : ''}
+          <Card key={p.id} style={c.card}>
+            <Pressable
+              onPress={() => setOpenId(open ? null : p.id)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open }}
+              style={({ pressed }) => [c.personRow, pressed && { backgroundColor: colors.soft }]}
+            >
+              <Avatar name={p.full_name} size={40} />
+              <View style={{ flex: 1 }}>
+                <View style={c.nameRow}>
+                  <Text style={c.name} numberOfLines={1}>
+                    {p.full_name}
+                  </Text>
+                  {p.role === 'mechanic' && (
+                    <View style={c.roleTag}>
+                      <Text style={c.roleText}>Mechanic</Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={c.email} numberOfLines={1}>
+                  {p.phone ? `${formatPhone(p.phone)} · ${p.email}` : p.email}
                 </Text>
-                <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.sub} />
+                <Text style={c.bikes} numberOfLines={1}>
+                  {theirBikes.length === 0 ? 'No motorcycles' : theirBikes.map((b) => b.plate).join(' · ')}
+                </Text>
               </View>
-            </TouchableOpacity>
+              <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.hint} />
+            </Pressable>
 
             {open && (
-              <View style={{ marginTop: 12 }}>
-                {theirBikes.length === 0 && <Text style={styles.helperText}>No motorcycles registered.</Text>}
+              <View style={c.expanded}>
+                <View style={c.contact}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={c.contactLabel}>Contact</Text>
+                    <Text style={c.contactText}>{p.phone ? formatPhone(p.phone) : 'No mobile number'}</Text>
+                    <Text style={c.helper}>{p.address || 'No address'}</Text>
+                  </View>
+                  {!!p.phone && (
+                    <Button title="Call" variant="outline" size="sm" icon="call-outline" onPress={() => Linking.openURL(`tel:${p.phone}`)} />
+                  )}
+                </View>
+                {theirBikes.length === 0 && <Text style={c.helper}>No motorcycles registered.</Text>}
 
                 {theirBikes.map((bike) => {
                   const history = historyOf(bike.id);
                   const isEditing = editing?.bikeId === bike.id;
                   return (
                     <View key={bike.id} style={c.bikeBox}>
-                      <View style={styles.rowBetween}>
-                        <Text style={c.bikeTitle}>
-                          {bike.model} · {bike.plate}
-                        </Text>
+                      <View style={c.bikeHead}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={c.bikeTitle}>{bike.model}</Text>
+                          <Text style={c.bikeMeta}>
+                            {bike.plate} · {bike.odometer.toLocaleString()} km · next service {bike.next_service_km.toLocaleString()} km
+                          </Text>
+                        </View>
                         {!isEditing && (
-                          <TouchableOpacity onPress={() => startEdit(bike)} disabled={working}>
+                          <Pressable onPress={() => startEdit(bike)} disabled={working} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Edit ${bike.model}`}>
                             <Text style={c.link}>Edit</Text>
-                          </TouchableOpacity>
+                          </Pressable>
                         )}
                       </View>
-                      <Text style={styles.timestampText}>
-                        Odometer {bike.odometer.toLocaleString()} km · Next service {bike.next_service_km.toLocaleString()} km
-                      </Text>
 
                       {isEditing && editing && (
                         <Card tone="muted">
                           <TextField label="Model" value={editing.form.model} onChangeText={(t) => setForm({ model: t })} maxLength={60} />
                           <TextField label="Plate number" value={editing.form.plate} onChangeText={(t) => setForm({ plate: t })} autoCapitalize="characters" maxLength={15} />
-                          <TextField
-                            label="Odometer (km)"
-                            value={editing.form.odometer}
-                            onChangeText={(t) => setForm({ odometer: digitsOnly(t).slice(0, 7) })}
-                            keyboardType="numeric"
-                          />
-                          <TextField
-                            label="Next service at (km)"
-                            value={editing.form.next}
-                            onChangeText={(t) => setForm({ next: digitsOnly(t).slice(0, 7) })}
-                            keyboardType="numeric"
-                          />
+                          <View style={c.twoCol}>
+                            <TextField
+                              label="Odometer (km)"
+                              value={editing.form.odometer}
+                              onChangeText={(t) => setForm({ odometer: digitsOnly(t).slice(0, 7) })}
+                              keyboardType="numeric"
+                              style={{ flex: 1 }}
+                            />
+                            <TextField
+                              label="Next service (km)"
+                              value={editing.form.next}
+                              onChangeText={(t) => setForm({ next: digitsOnly(t).slice(0, 7) })}
+                              keyboardType="numeric"
+                              style={{ flex: 1 }}
+                            />
+                          </View>
                           <ButtonRow style={{ marginTop: 0 }}>
                             <Button title="Save" disabled={working} onPress={saveBike} />
                             <Button title="Cancel" variant="outline" onPress={() => setEditing(null)} />
@@ -191,20 +215,22 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
                         </Card>
                       )}
 
-                      <Text style={[styles.inputLabel, { marginTop: spacing.smd }]}>Service history</Text>
-                      {history.length === 0 && <Text style={styles.helperText}>No bookings yet.</Text>}
-                      {history.map((h) => (
-                        <TouchableOpacity key={h.id} style={c.historyRow} onPress={() => setDetailId(h.id)}>
-                          <View style={{ flex: 1, marginRight: 8 }}>
-                            <Text style={c.historyTitle}>{h.service_title}</Text>
-                            <Text style={styles.timestampText}>
-                              {labelFromKey(h.service_date)} · {h.ticket}
-                              {h.status === 'Completed' ? ` · ${peso(h.final_price ?? h.price)}` : ''}
-                            </Text>
-                          </View>
-                          <StatusBadge status={h.status} />
-                        </TouchableOpacity>
-                      ))}
+                      <Text style={c.historyLabel}>Service history</Text>
+                      {history.length === 0 ? (
+                        <Text style={c.helper}>No bookings yet.</Text>
+                      ) : (
+                        <ListGroup style={{ marginBottom: 0 }}>
+                          {history.map((h) => (
+                            <ListRow
+                              key={h.id}
+                              title={h.service_title}
+                              meta={`${labelFromKey(h.service_date)} · ${h.ticket}${h.status === 'Completed' ? ` · ${peso(h.final_price ?? h.price)}` : ''}`}
+                              right={<StatusBadge status={h.status} />}
+                              onPress={() => setDetailId(h.id)}
+                            />
+                          ))}
+                        </ListGroup>
+                      )}
                     </View>
                   );
                 })}
@@ -216,7 +242,7 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
                   block
                   disabled={working}
                   onPress={() => changeRole(p)}
-                  style={{ marginTop: spacing.sm }}
+                  style={{ marginTop: spacing.md }}
                 />
               </View>
             )}
@@ -230,11 +256,24 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
 }
 
 const c = StyleSheet.create({
-  searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.full, paddingHorizontal: spacing.md - 2, marginBottom: spacing.md },
-  searchInput: { flex: 1, paddingVertical: 12, paddingHorizontal: 10, fontSize: 14, color: colors.ink },
-  bikeBox: { borderTopWidth: 1, borderTopColor: colors.soft, paddingTop: 12, marginTop: 4, marginBottom: 8 },
-  bikeTitle: { fontSize: 14, fontWeight: '800', color: colors.ink, flex: 1, marginRight: 8 },
-  link: { fontSize: 13, fontWeight: '800', color: colors.ink },
-  historyRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.soft },
-  historyTitle: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  card: { padding: 0, overflow: 'hidden' },
+  personRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd, padding: spacing.md },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  name: { ...type.bodyStrong, flexShrink: 1 },
+  roleTag: { paddingHorizontal: spacing.sm, paddingVertical: 1, borderRadius: radius.full, backgroundColor: colors.primarySoft },
+  roleText: { ...type.caption, color: colors.primary, fontWeight: '600' },
+  email: { ...type.subhead, fontSize: 13, marginTop: 1 },
+  bikes: { ...type.caption, marginTop: 2 },
+  expanded: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  helper: { ...type.subhead, fontSize: 13 },
+  contact: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: spacing.md, marginBottom: spacing.md },
+  contactLabel: { ...type.overline, fontSize: 11, marginBottom: spacing.xs },
+  contactText: type.label,
+  bikeBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: spacing.md, marginBottom: spacing.sm },
+  bikeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  bikeTitle: type.label,
+  bikeMeta: { ...type.caption, marginTop: 2 },
+  link: { ...type.label, color: colors.accentInk },
+  twoCol: { flexDirection: 'row', gap: spacing.smd },
+  historyLabel: { ...type.overline, fontSize: 11, marginTop: spacing.md, marginBottom: spacing.sm },
 });

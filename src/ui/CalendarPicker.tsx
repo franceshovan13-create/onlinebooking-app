@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { pad } from '../lib/format';
-import { colors } from './theme';
-
+import { IconButton } from './IconButton';
+import { colors, radius, spacing, type } from './theme';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const WEEKDAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 const keyOf = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
 const parseKey = (key: string) => {
@@ -15,12 +14,12 @@ const parseKey = (key: string) => {
 };
 
 type Props = {
-  value: string | null;            // selected date as "YYYY-MM-DD"
+  value: string | null; // selected date as "YYYY-MM-DD"
   onChange: (key: string) => void;
-  minKey: string;                  // first date that can be picked
-  maxKey: string;                  // last date that can be picked
-  closedWeekdays?: number[];       // 0 = Sunday ... 6 = Saturday
-  fullKeys?: Set<string>;          // dates with no free time left
+  minKey: string; // first date that can be picked
+  maxKey: string; // last date that can be picked
+  closedWeekdays?: number[]; // 0 = Sunday ... 6 = Saturday
+  fullKeys?: Set<string>; // dates with no free time left
 };
 
 // A month calendar. Days that cannot be booked are greyed out.
@@ -45,28 +44,23 @@ export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays
 
   const blanks = new Date(view.y, view.m, 1).getDay();
   const daysInMonth = new Date(view.y, view.m + 1, 0).getDate();
-  const cells: (number | null)[] = [
-    ...Array.from({ length: blanks }, () => null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
+  const cells: (number | null)[] = [...Array.from({ length: blanks }, () => null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
 
   return (
     <View style={s.box}>
       <View style={s.header}>
-        <TouchableOpacity style={[s.navBtn, !canPrev && { opacity: 0.3 }]} disabled={!canPrev} onPress={() => shift(-1)} accessibilityLabel="Previous month">
-          <Ionicons name="chevron-back" size={20} color={colors.ink} />
-        </TouchableOpacity>
         <Text style={s.monthTitle}>
           {MONTH_NAMES[view.m]} {view.y}
         </Text>
-        <TouchableOpacity style={[s.navBtn, !canNext && { opacity: 0.3 }]} disabled={!canNext} onPress={() => shift(1)} accessibilityLabel="Next month">
-          <Ionicons name="chevron-forward" size={20} color={colors.ink} />
-        </TouchableOpacity>
+        <View style={s.nav}>
+          <IconButton icon="chevron-back" size={34} iconSize={18} disabled={!canPrev} onPress={() => shift(-1)} accessibilityLabel="Previous month" />
+          <IconButton icon="chevron-forward" size={34} iconSize={18} disabled={!canNext} onPress={() => shift(1)} accessibilityLabel="Next month" />
+        </View>
       </View>
 
       <View style={s.weekRow}>
-        {WEEKDAY_LABELS.map((l) => (
-          <View key={l} style={s.cell}>
+        {WEEKDAY_LABELS.map((l, i) => (
+          <View key={i} style={s.cell}>
             <Text style={s.weekLabel}>{l}</Text>
           </View>
         ))}
@@ -81,39 +75,42 @@ export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays
           const selected = value === key;
           return (
             <View key={key} style={s.cell}>
-              <TouchableOpacity
+              <Pressable
                 disabled={unavailable}
                 onPress={() => onChange(key)}
-                style={[s.day, selected && s.daySelected]}
+                style={({ pressed }) => [s.day, pressed && s.dayPressed, selected && s.daySelected]}
+                accessibilityRole="button"
+                accessibilityLabel={`${MONTH_NAMES[view.m]} ${d}`}
                 accessibilityState={{ selected, disabled: unavailable }}
               >
                 <Text style={[s.dayText, unavailable && s.dayTextOff, selected && s.dayTextSelected]}>{d}</Text>
                 {key === todayKey && !selected && <View style={s.todayDot} />}
-              </TouchableOpacity>
+              </Pressable>
             </View>
           );
         })}
       </View>
 
-      <Text style={s.legend}>Greyed-out days are not available (past, closed, or fully booked).</Text>
+      <Text style={s.legend}>Greyed-out days are past, closed or fully booked.</Text>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  box: { backgroundColor: colors.card, borderRadius: 22, borderWidth: 1, borderColor: colors.line, padding: 14 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  navBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
-  monthTitle: { fontSize: 16, fontWeight: '800', color: colors.ink },
-  weekRow: { flexDirection: 'row', marginBottom: 4 },
+  box: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.smd },
+  nav: { flexDirection: 'row', gap: spacing.sm },
+  monthTitle: type.headline,
+  weekRow: { flexDirection: 'row', marginBottom: spacing.xs },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  cell: { width: '14.2857%', alignItems: 'center', justifyContent: 'center', height: 46 },
-  weekLabel: { fontSize: 11, fontWeight: '800', color: colors.hint },
-  day: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: '14.2857%', alignItems: 'center', justifyContent: 'center', height: 44 },
+  weekLabel: { ...type.caption, fontWeight: '600' },
+  day: { width: 38, height: 38, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
+  dayPressed: { backgroundColor: colors.soft },
   daySelected: { backgroundColor: colors.primary },
-  dayText: { fontSize: 14, fontWeight: '700', color: colors.ink },
-  dayTextOff: { color: colors.faint, fontWeight: '500' },
-  dayTextSelected: { color: colors.onPrimary },
-  todayDot: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2, backgroundColor: colors.hint },
-  legend: { fontSize: 11, color: colors.hint, textAlign: 'center', marginTop: 10 },
+  dayText: { fontSize: 15, fontWeight: '500', color: colors.ink },
+  dayTextOff: { color: colors.faint },
+  dayTextSelected: { color: colors.onPrimary, fontWeight: '600' },
+  todayDot: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2, backgroundColor: colors.accentInk },
+  legend: { ...type.caption, textAlign: 'center', marginTop: spacing.sm },
 });

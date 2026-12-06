@@ -1,42 +1,37 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Avatar } from './Avatar';
 import { IconButton } from './IconButton';
 import { colors, radius, spacing, type } from './theme';
 
 type Props = {
-  initials: string;
-  tag?: string; // role label under the logo, e.g. STAFF
+  name: string; // signed-in user, for the avatar initials
+  tag?: string; // role label next to the brand, e.g. Staff
   showBell: boolean;
   unread: number;
-  onMenu: () => void;
   onBell: () => void;
   onAvatar: () => void;
 };
 
-// Top bar: hamburger menu (left), logo (centre), bell + profile (right)
-export function AppHeader({ initials, tag, showBell, unread, onMenu, onBell, onAvatar }: Props) {
+// Top bar: logo and brand (left), bell + profile (right).
+export function AppHeader({ name, tag, showBell, unread, onBell, onAvatar }: Props) {
   return (
     <View style={s.bar}>
-      <View style={[s.side, { alignItems: 'flex-start' }]}>
-        <IconButton icon="menu" iconSize={24} size={44} onPress={onMenu} accessibilityLabel="Open menu" />
-      </View>
-
-      <View style={s.center}>
+      <View style={s.brandRow}>
         <Image source={require('../../assets/images/logo-dark.png')} style={s.logo} resizeMode="contain" />
-        <View>
-          <Text style={s.brand}>MOTOCARE</Text>
-          {!!tag && <Text style={s.staffTag}>{tag}</Text>}
-        </View>
+        <Text style={s.brand}>MotoCare</Text>
+        {!!tag && (
+          <View style={s.tag}>
+            <Text style={s.tagText}>{tag}</Text>
+          </View>
+        )}
       </View>
 
-      <View style={[s.side, { flexDirection: 'row', justifyContent: 'flex-end' }]}>
+      <View style={s.actions}>
         {showBell && (
           <IconButton
             icon="notifications-outline"
-            iconSize={22}
-            size={44}
             onPress={onBell}
             accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-            style={{ marginRight: spacing.sm }}
           >
             {unread > 0 && (
               <View style={s.badge}>
@@ -45,14 +40,8 @@ export function AppHeader({ initials, tag, showBell, unread, onMenu, onBell, onA
             )}
           </IconButton>
         )}
-        <Pressable
-          style={({ pressed }) => [s.avatar, pressed && { opacity: 0.7 }]}
-          onPress={onAvatar}
-          accessibilityRole="button"
-          accessibilityLabel="Open profile"
-          hitSlop={4}
-        >
-          <Text style={s.avatarText}>{initials}</Text>
+        <Pressable onPress={onAvatar} accessibilityRole="button" accessibilityLabel="Open profile" hitSlop={6} style={({ pressed }) => pressed && { opacity: 0.7 }}>
+          <Avatar name={name} size={36} />
         </Pressable>
       </View>
     </View>
@@ -60,14 +49,13 @@ export function AppHeader({ initials, tag, showBell, unread, onMenu, onBell, onA
 }
 
 const s = StyleSheet.create({
-  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.smd - 2, backgroundColor: colors.bg },
-  side: { width: 104 },
-  center: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  logo: { width: 34, height: 34, marginRight: spacing.sm },
-  brand: { ...type.bodyStrong, fontWeight: '900', letterSpacing: 3 },
-  staffTag: { ...type.overline, fontSize: 9, marginTop: 1 },
-  avatar: { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { ...type.label, color: colors.onPrimary, fontWeight: '800' },
-  badge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: radius.full, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs, borderWidth: 2, borderColor: colors.bg },
-  badgeText: { color: colors.onPrimary, fontSize: 9, fontWeight: '800' },
+  bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.mdl, paddingVertical: spacing.sm, backgroundColor: colors.bg },
+  brandRow: { flexDirection: 'row', alignItems: 'center' },
+  logo: { width: 28, height: 28, marginRight: spacing.sm },
+  brand: { ...type.headline, fontWeight: '700', letterSpacing: -0.2 },
+  tag: { marginLeft: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full, backgroundColor: colors.soft },
+  tagText: { ...type.caption, color: colors.sub, fontWeight: '600' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd },
+  badge: { position: 'absolute', top: -2, right: -2, minWidth: 16, height: 16, borderRadius: radius.full, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, borderWidth: 2, borderColor: colors.bg },
+  badgeText: { color: colors.onPrimary, fontSize: 9, fontWeight: '700' },
 });

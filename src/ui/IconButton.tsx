@@ -7,8 +7,8 @@ import { colors, radius } from './theme';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
 const tones = {
-  outline: { bg: colors.card, border: colors.line, fg: colors.ink }, // header and back buttons
-  soft: { bg: colors.bg, border: colors.bg, fg: colors.ink }, // inside cards (calendar arrows)
+  outline: { bg: colors.card, border: colors.line, fg: colors.ink }, // back buttons on full-page screens
+  soft: { bg: colors.soft, border: colors.soft, fg: colors.ink }, // header and in-card buttons
   primary: { bg: colors.primary, border: colors.primary, fg: colors.onPrimary },
 } as const;
 
@@ -24,8 +24,8 @@ type Props = {
   children?: ReactNode; // overlays such as an unread badge
 };
 
-// Round icon-only button (back, menu, bell, previous/next).
-export function IconButton({ icon, accessibilityLabel, onPress, tone = 'outline', size = 46, iconSize = 20, disabled, style, children }: Props) {
+// Round icon-only button (back, bell, previous/next).
+export function IconButton({ icon, accessibilityLabel, onPress, tone = 'soft', size = 40, iconSize = 20, disabled, style, children }: Props) {
   const t = tones[tone];
   return (
     <Pressable
@@ -34,7 +34,7 @@ export function IconButton({ icon, accessibilityLabel, onPress, tone = 'outline'
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={4}
+      hitSlop={6}
       style={({ pressed }) => [
         s.base,
         { width: size, height: size, backgroundColor: t.bg, borderColor: t.border, opacity: disabled ? 0.3 : pressed ? 0.7 : 1 },

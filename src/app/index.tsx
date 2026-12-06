@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
 import { logout } from '../lib/auth';
@@ -9,8 +9,7 @@ import { AppShell } from '../screens/AppShell';
 import { LoginScreen } from '../screens/LoginScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { Button } from '../ui/Button';
-import { styles } from '../ui/styles';
-import { colors, spacing } from '../ui/theme';
+import { colors, spacing, type } from '../ui/theme';
 
 // Entry point (this is the only file Expo Router treats as a page).
 // It decides: loading -> login screen -> the app.
@@ -40,7 +39,7 @@ export default function Root() {
     let cancelled = false;
     supabase
       .from('profiles')
-      .select('id, email, full_name, role')
+      .select('id, email, full_name, role, phone, address')
       .eq('id', userId)
       .single()
       .then(({ data, error }) => {
@@ -59,7 +58,7 @@ export default function Root() {
 
   if (!authReady) {
     return (
-      <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
+      <SafeAreaView style={s.center}>
         <ActivityIndicator color={colors.hint} size="large" />
       </SafeAreaView>
     );
@@ -70,10 +69,10 @@ export default function Root() {
 
   if (profileError) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={[styles.container, { padding: spacing.lg, justifyContent: 'center' }]}>
-          <Text style={styles.screenHeadingTitle}>Could not load your account</Text>
-          <Text style={styles.screenSubDescription}>{profileError}</Text>
+      <SafeAreaView style={s.safe}>
+        <View style={s.errorBox}>
+          <Text style={s.title}>Could not load your account</Text>
+          <Text style={s.sub}>{profileError}</Text>
           <Button title="Try again" size="md" block icon="refresh" onPress={() => setReloadKey((k) => k + 1)} style={{ marginBottom: spacing.smd }} />
           <Button title="Log out" size="md" block variant="outline" icon="log-out-outline" onPress={logout} />
         </View>
@@ -83,7 +82,7 @@ export default function Root() {
 
   if (!profile) {
     return (
-      <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
+      <SafeAreaView style={s.center}>
         <ActivityIndicator color={colors.hint} size="large" />
       </SafeAreaView>
     );
@@ -91,3 +90,11 @@ export default function Root() {
 
   return <AppShell key={profile.id} profile={profile} onProfileUpdated={() => setReloadKey((k) => k + 1)} />;
 }
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center' },
+  errorBox: { flex: 1, padding: spacing.lg, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center' },
+  title: type.title,
+  sub: { ...type.subhead, marginTop: spacing.xs, marginBottom: spacing.lg },
+});

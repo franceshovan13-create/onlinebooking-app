@@ -1,81 +1,14 @@
 import { useState } from 'react';
-import type { ComponentProps } from 'react';
-import {
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TextInput,
-  Pressable,
-  View,
-} from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { MIN_PASSWORD } from '../lib/constants';
+import { normalizePhone } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { Banner } from '../ui/Banner';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
+import { TextField } from '../ui/TextField';
 import { colors, radius, spacing, type } from '../ui/theme';
-
-type IconName = ComponentProps<typeof Ionicons>['name'];
-
-// One labelled, pill-shaped input with an icon (and a show/hide eye for passwords)
-function Field({
-  label,
-  icon,
-  value,
-  onChangeText,
-  placeholder,
-  secure,
-  keyboardType,
-  autoCapitalize,
-  onSubmitEditing,
-  maxLength,
-}: {
-  label: string;
-  icon: IconName;
-  value: string;
-  onChangeText: (t: string) => void;
-  placeholder: string;
-  secure?: boolean;
-  keyboardType?: 'default' | 'email-address' | 'number-pad';
-  autoCapitalize?: 'none' | 'words';
-  onSubmitEditing?: () => void;
-  maxLength?: number;
-}) {
-  const [hidden, setHidden] = useState(!!secure);
-  return (
-    <View style={s.fieldWrap}>
-      <Text style={s.label}>{label}</Text>
-      <View style={s.inputPill}>
-        <Ionicons name={icon} size={20} color={colors.sub} />
-        <TextInput
-          style={s.input}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={colors.hint}
-          accessibilityLabel={label}
-          secureTextEntry={secure && hidden}
-          keyboardType={keyboardType}
-          autoCapitalize={autoCapitalize ?? 'none'}
-          autoCorrect={false}
-          onSubmitEditing={onSubmitEditing}
-          maxLength={maxLength}
-        />
-        {secure && (
-          <Pressable onPress={() => setHidden((h) => !h)} hitSlop={10} accessibilityRole="button" accessibilityLabel={hidden ? 'Show password' : 'Hide password'}>
-            <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.sub} />
-          </Pressable>
-        )}
-      </View>
-    </View>
-  );
-}
 
 type Mode = 'login' | 'signup' | 'reset';
 
@@ -87,6 +20,8 @@ export function LoginScreen() {
   const [resetStep, setResetStep] = useState<'request' | 'verify'>('request');
   const [code, setCode] = useState('');
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -157,6 +92,15 @@ export function LoginScreen() {
       setError('Enter your full name.');
       return;
     }
+    const cleanPhone = normalizePhone(phone);
+    if (isSignup && !cleanPhone) {
+      setError('Enter a valid mobile number, e.g. 0917 123 4567.');
+      return;
+    }
+    if (isSignup && address.trim().length < 5) {
+      setError('Enter your address (barangay, city).');
+      return;
+    }
     if (isSignup && password.length < MIN_PASSWORD) {
       setError(`Password must be at least ${MIN_PASSWORD} characters.`);
       return;
@@ -171,7 +115,7 @@ export function LoginScreen() {
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
-        options: { data: { full_name: fullName.trim() } },
+        options: { data: { full_name: fullName.trim(), phone: cleanPhone, address: address.trim() } },
       });
       if (signUpError) {
         setError(signUpError.message);
@@ -194,17 +138,21 @@ export function LoginScreen() {
       <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {/* top: back button (sign up) or logo mark (login) */}
+          {/* top: back button (sign up / reset) or logo mark (login) */}
           <View style={s.topRow}>
             {isSignup || isReset ? (
-              <IconButton icon="arrow-back" size={48} onPress={() => switchMode('login')} accessibilityLabel="Back to log in" />
+              <IconButton icon="arrow-back" tone="outline" size={44} onPress={() => switchMode('login')} accessibilityLabel="Back to log in" />
             ) : (
-              <Image source={require('../../assets/images/logo-dark.png')} style={s.logoImg} resizeMode="contain" />
+              <View style={s.logoTile}>
+                <Image source={require('../../assets/images/logo-dark.png')} style={s.logoImg} resizeMode="contain" />
+              </View>
             )}
           </View>
 
-          <Text style={s.brand}>MOTOCARE · C-19 MOTOR SHOP</Text>
-          <Text style={s.title} accessibilityRole="header">{isSignup ? 'Create Account' : isReset ? 'Reset Password' : 'Welcome Back'}</Text>
+          <Text style={s.brand}>MotoCare · C-19 Motor Shop</Text>
+          <Text style={s.title} accessibilityRole="header">
+            {isSignup ? 'Create your account' : isReset ? 'Reset your password' : 'Welcome back'}
+          </Text>
           <Text style={s.subtitle}>
             {isSignup
               ? 'Sign up to book repairs and track their progress.'
@@ -216,21 +164,48 @@ export function LoginScreen() {
           </Text>
 
           {isSignup && (
-            <Field label="Full name" icon="person-outline" value={fullName} onChangeText={setFullName} placeholder="Enter your full name" autoCapitalize="words" maxLength={60} />
+            <TextField label="Full name" icon="person-outline" value={fullName} onChangeText={setFullName} placeholder="Juan Dela Cruz" autoCapitalize="words" autoCorrect={false} maxLength={60} />
           )}
           {!(isReset && resetStep === 'verify') && (
-            <Field
+            <TextField
               label="Email"
               icon="mail-outline"
               value={email}
               onChangeText={setEmail}
-              placeholder="Enter your email"
+              placeholder="you@example.com"
               keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
               onSubmitEditing={isReset ? submit : undefined}
             />
           )}
+          {isSignup && (
+            <>
+              <TextField
+                label="Mobile number"
+                icon="call-outline"
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="0917 123 4567"
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                maxLength={16}
+              />
+              <TextField
+                label="Address"
+                icon="home-outline"
+                value={address}
+                onChangeText={setAddress}
+                placeholder="House no., street, barangay, city"
+                autoCapitalize="words"
+                autoComplete="street-address"
+                maxLength={200}
+              />
+            </>
+          )}
           {isReset && resetStep === 'verify' && (
-            <Field
+            <TextField
               label="Reset code"
               icon="key-outline"
               value={code}
@@ -241,13 +216,14 @@ export function LoginScreen() {
             />
           )}
           {!(isReset && resetStep === 'request') && (
-            <Field
+            <TextField
               label={isReset ? 'New password' : 'Password'}
               icon="lock-closed-outline"
               value={password}
               onChangeText={setPassword}
-              placeholder={isSignup || isReset ? `At least ${MIN_PASSWORD} characters` : 'Enter your password'}
+              placeholder={isSignup || isReset ? `At least ${MIN_PASSWORD} characters` : 'Your password'}
               secure
+              autoCapitalize="none"
               onSubmitEditing={isSignup || isReset ? undefined : submit}
             />
           )}
@@ -257,27 +233,28 @@ export function LoginScreen() {
             </Pressable>
           )}
           {(isSignup || (isReset && resetStep === 'verify')) && (
-            <Field
-              label="Confirm Password"
+            <TextField
+              label="Confirm password"
               icon="lock-closed-outline"
               value={confirmPassword}
               onChangeText={setConfirmPassword}
-              placeholder="Enter your password again"
+              placeholder="Type it again"
               secure
+              autoCapitalize="none"
               onSubmitEditing={submit}
             />
           )}
 
-          {!!error && <Banner type="error" text={error} style={{ marginTop: 0, marginBottom: 14 }} />}
-          {!!info && <Banner type="ok" text={info} style={{ marginTop: 0, marginBottom: 14 }} />}
+          {!!error && <Banner type="error" text={error} style={{ marginBottom: spacing.md }} />}
+          {!!info && <Banner type="ok" text={info} style={{ marginBottom: spacing.md }} />}
 
           <Button
-            title={isSignup ? 'Create Account' : isReset ? (resetStep === 'request' ? 'Send Reset Code' : 'Set New Password') : 'Log In'}
+            title={isSignup ? 'Create account' : isReset ? (resetStep === 'request' ? 'Send reset code' : 'Set new password') : 'Log in'}
             size="lg"
             block
             loading={busy}
             onPress={submit}
-            style={{ marginTop: spacing.sm }}
+            style={{ marginTop: spacing.xs }}
           />
 
           {isReset && resetStep === 'verify' && (
@@ -305,18 +282,15 @@ export function LoginScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  scroll: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xl + 8, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  topRow: { height: 72, justifyContent: 'center', marginBottom: spacing.lg },
-  logoImg: { width: 72, height: 72, marginLeft: -6 },
-  brand: { ...type.overline, marginBottom: spacing.sm },
-  title: { ...type.hero, fontWeight: '800' },
-  subtitle: { ...type.body, fontWeight: '400', color: colors.sub, marginTop: spacing.xs + 2, marginBottom: spacing.xl - 2 },
-  fieldWrap: { marginBottom: spacing.md + 2 },
-  forgot: { alignSelf: 'flex-end', marginTop: -6, marginBottom: spacing.md + 2, paddingVertical: spacing.xs },
-  label: { ...type.label, marginBottom: spacing.sm },
-  inputPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: radius.full, borderWidth: 1, borderColor: colors.line, paddingHorizontal: spacing.md + 2, height: 56 },
-  input: { flex: 1, fontSize: 14, color: colors.ink, marginLeft: spacing.smd, height: '100%', outlineStyle: 'none' } as any,
-  bottomRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: spacing.xl - 4 },
-  bottomText: { ...type.body, fontWeight: '400', color: colors.sub },
-  bottomLink: { ...type.bodyStrong, fontWeight: '800' },
+  scroll: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xl + 8, maxWidth: 440, width: '100%', alignSelf: 'center' },
+  topRow: { height: 64, justifyContent: 'center', marginBottom: spacing.lg },
+  logoTile: { width: 60, height: 60, borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+  logoImg: { width: 40, height: 40 },
+  brand: { ...type.caption, color: colors.accentInk, fontWeight: '600', marginBottom: spacing.xs },
+  title: type.hero,
+  subtitle: { ...type.subhead, marginTop: spacing.xs + 2, marginBottom: spacing.xl - 4 },
+  forgot: { alignSelf: 'flex-end', marginTop: -spacing.sm, marginBottom: spacing.md, paddingVertical: spacing.xs },
+  bottomRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: spacing.lg },
+  bottomText: type.subhead,
+  bottomLink: { ...type.label, fontSize: 14, color: colors.accentInk },
 });

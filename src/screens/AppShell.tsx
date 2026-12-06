@@ -3,18 +3,14 @@ import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../hooks/useAppData';
 import { ACTIVE_STATUSES, DEV_VIEW_SWITCH } from '../lib/constants';
-import { initialsOf } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import type { AppCtx, Flash, Profile, Screen } from '../lib/types';
 import { AppHeader } from '../ui/AppHeader';
 import { Banner } from '../ui/Banner';
 import { NotificationsPanel } from '../ui/NotificationsPanel';
 import { ProfilePanel } from '../ui/ProfilePanel';
-import { SideMenu } from '../ui/SideMenu';
-import type { MenuItem } from '../ui/SideMenu';
 import { TabBar } from '../ui/TabBar';
 import type { Tab } from '../ui/TabBar';
-import { styles } from '../ui/styles';
 import { colors, spacing } from '../ui/theme';
 import { BookScreen } from './customer/BookScreen';
 import { GarageScreen } from './customer/GarageScreen';
@@ -25,7 +21,7 @@ import { JobsScreen } from './staff/JobsScreen';
 import { CustomersScreen } from './staff/CustomersScreen';
 import { ServicesScreen } from './staff/ServicesScreen';
 
-// The frame around every screen: header, hamburger menu, tab bar, panels.
+// The frame around every screen: header, tab bar, panels.
 export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onProfileUpdated: () => void }) {
   const canSwitch = DEV_VIEW_SWITCH && profile.role === 'staff';
   const [viewAs, setViewAs] = useState<'staff' | 'customer'>('staff');
@@ -35,7 +31,6 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const isCustomer = !isWorker;
 
   const [screen, setScreen] = useState<Screen>(isWorker ? 'jobs' : 'home');
-  const [showMenu, setShowMenu] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showNotices, setShowNotices] = useState(false);
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -111,40 +106,20 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     : [
         { key: 'home', label: 'Home', icon: 'home', iconOff: 'home-outline' },
         { key: 'track', label: 'Status', icon: 'pulse', iconOff: 'pulse-outline' },
+        { key: 'book', label: 'Book', icon: 'add', iconOff: 'add', primary: true },
         { key: 'history', label: 'History', icon: 'receipt', iconOff: 'receipt-outline' },
-        { key: 'garage', label: 'Garage', icon: 'speedometer', iconOff: 'speedometer-outline' },
-      ];
-
-  const menuItems: MenuItem[] = isStaff
-    ? [
-        { key: 'jobs', label: 'Jobs', icon: 'clipboard-outline' },
-        { key: 'customers', label: 'Customers & motorcycles', icon: 'people-outline' },
-        { key: 'history', label: 'All finished jobs', icon: 'receipt-outline' },
-        { key: 'services', label: 'Services & prices', icon: 'pricetags-outline' },
-      ]
-    : isMechanic
-    ? [
-        { key: 'jobs', label: 'My jobs', icon: 'construct-outline' },
-        { key: 'history', label: 'Finished jobs', icon: 'receipt-outline' },
-      ]
-    : [
-        { key: 'home', label: 'Home', icon: 'home-outline' },
-        { key: 'book', label: 'Book a repair', icon: 'add-circle-outline' },
-        { key: 'track', label: 'Repair status', icon: 'pulse-outline' },
-        { key: 'history', label: 'Service history', icon: 'receipt-outline' },
-        { key: 'garage', label: 'My garage', icon: 'speedometer-outline' },
+        { key: 'garage', label: 'Garage', icon: 'bicycle', iconOff: 'bicycle-outline' },
       ];
 
   return (
-    <SafeAreaView style={shell.safe}>
+    <SafeAreaView style={shell.safe} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="dark-content" />
 
       <AppHeader
-        initials={initialsOf(profile.full_name)}
-        tag={isStaff ? 'STAFF' : isMechanic ? 'MECHANIC' : undefined}
+        name={profile.full_name}
+        tag={isStaff ? 'Staff' : isMechanic ? 'Mechanic' : undefined}
         showBell={!isStaff}
         unread={unread}
-        onMenu={() => setShowMenu(true)}
         onBell={openBell}
         onAvatar={() => setShowProfile(true)}
       />
@@ -156,9 +131,9 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
         {screen === 'book' && isCustomer && loaded ? (
           <BookScreen ctx={ctx} />
         ) : (
-          <ScrollView style={styles.viewport} contentContainerStyle={{ paddingBottom: spacing.xl + 4 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <ScrollView style={shell.scroll} contentContainerStyle={shell.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {!loaded ? (
-              <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xl + 8 }} />
+              <ActivityIndicator color={colors.hint} style={{ marginTop: spacing.xxl }} />
             ) : (
               <>
                 {screen === 'home' && isCustomer && <HomeScreen ctx={ctx} />}
@@ -174,23 +149,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
         )}
       </View>
 
-      <TabBar tabs={tabs} active={screen} onSelect={go} center={isCustomer ? { key: 'book', label: 'Book a repair' } : undefined} />
-
-      <SideMenu
-        visible={showMenu}
-        onClose={() => setShowMenu(false)}
-        profile={profile}
-        items={menuItems}
-        active={screen}
-        onSelect={(key) => {
-          setShowMenu(false);
-          go(key);
-        }}
-        onOpenProfile={() => {
-          setShowMenu(false);
-          setShowProfile(true);
-        }}
-      />
+      <TabBar tabs={tabs} active={screen} onSelect={go} />
 
       <NotificationsPanel visible={showNotices} onClose={() => setShowNotices(false)} notices={notices} />
 
@@ -212,5 +171,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
 const shell = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  banner: { marginHorizontal: spacing.mdl, marginTop: spacing.xs, marginBottom: spacing.xs },
+  banner: { marginHorizontal: spacing.mdl, marginTop: spacing.xs, marginBottom: spacing.sm },
+  scroll: { flex: 1 },
+  content: { paddingHorizontal: spacing.mdl, paddingTop: spacing.smd, paddingBottom: spacing.xl, width: '100%', maxWidth: 640, alignSelf: 'center' },
 });

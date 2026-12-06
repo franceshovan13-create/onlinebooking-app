@@ -34,9 +34,9 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.mdl,
     paddingTop: spacing.mdl,
-    paddingBottom: spacing.smd,
+    paddingBottom: spacing.md,
   },
   title: type.title,
-  done: { fontSize: 16, fontWeight: '800', color: colors.ink },
+  done: { ...type.bodyStrong, color: colors.accentInk },
   body: { paddingHorizontal: spacing.mdl, paddingBottom: spacing.xl, width: '100%', maxWidth: 560, alignSelf: 'center' },
 });

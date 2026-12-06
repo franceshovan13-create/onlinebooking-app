@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
 import { fmtDateTime, getSteps, labelFromKey } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx } from '../../lib/types';
+import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
+import { Card, Divider } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
+import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { styles } from '../../ui/styles';
-import { colors, spacing } from '../../ui/theme';
+import { colors, radius, spacing, type } from '../../ui/theme';
 
 // Customer tab: Status (live repair progress)
 export function StatusScreen({ ctx }: { ctx: AppCtx }) {
@@ -28,11 +31,11 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <Text style={styles.screenHeadingTitle}>Repair status</Text>
-      <Text style={styles.screenSubDescription}>Updates appear here automatically.</Text>
+      <ScreenHeader title="Repair status" subtitle="Updates appear here automatically." />
 
       {activeBookings.length === 0 ? (
         <EmptyState
+          icon="pulse-outline"
           title="No active repairs"
           text="Your finished repairs are saved in History."
           actionLabel={bikes.length ? 'Book a repair' : undefined}
@@ -41,54 +44,71 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
       ) : (
         activeBookings.map((b) => {
           const lastNotice = notices.find((n) => n.booking_id === b.id);
+          const steps = getSteps(b.status);
           return (
-            <View key={b.id} style={styles.trackingBlock}>
-              <View style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.trackingHeroBike}>{b.motorcycles?.model}</Text>
-                  <StatusBadge status={b.status} />
-                </View>
-                <Text style={styles.trackingHeroTask}>{b.service_title}</Text>
-                <Text style={styles.trackingHeroTask}>{labelFromKey(b.service_date)}, {b.time_slot}</Text>
-                <Text style={styles.timestampText}>{b.ticket} · Updated {fmtDateTime(b.updated_at)}</Text>
-
-                {b.status === 'Delayed' && (
-                  <View style={styles.delayBox}>
-                    <Text style={styles.delayText}>Delayed: {b.delay_reason || 'The shop will update you soon.'}</Text>
-                  </View>
-                )}
-                {!!b.mechanic_notes && (
-                  <View style={styles.emailLogIndicatorBox}>
-                    <Text style={styles.emailLogText}>Mechanic note: {b.mechanic_notes}</Text>
-                  </View>
-                )}
-                {lastNotice && <Text style={styles.timestampText}>Latest: {lastNotice.subject}</Text>}
+            <Card key={b.id} style={{ marginBottom: spacing.md }}>
+              <View style={s.head}>
+                <Text style={s.ticket}>{b.ticket}</Text>
+                <StatusBadge status={b.status} />
               </View>
+              <Text style={s.title}>{b.service_title}</Text>
+              <Text style={s.sub}>
+                {b.motorcycles?.model} · {labelFromKey(b.service_date)}, {b.time_slot}
+              </Text>
 
-              {getSteps(b.status).map((step) => (
-                <View key={step.id} style={styles.timelineItemRow}>
-                  <View style={[styles.timelineStatusNode, { backgroundColor: step.done ? colors.accent : colors.muted }]} />
-                  <View style={styles.timelineContentCard}>
-                    <Text style={[styles.timelineTaskText, { color: step.done ? colors.ink : colors.hint }]}>{step.task}</Text>
+              {b.status === 'Delayed' && <Banner type="error" title="Delayed" text={b.delay_reason || 'The shop will update you soon.'} style={{ marginTop: spacing.smd }} />}
+              {!!b.mechanic_notes && <Banner type="info" title="Note from the mechanic" text={b.mechanic_notes} style={{ marginTop: spacing.smd }} />}
+
+              <Divider style={{ marginVertical: spacing.md }} />
+
+              {steps.map((step, i) => {
+                const delayed = step.id === 'delayed';
+                const tint = delayed ? colors.danger : colors.accent;
+                return (
+                  <View key={step.id} style={s.step}>
+                    <View style={s.rail}>
+                      <View style={[s.node, step.done && { backgroundColor: tint, borderColor: tint }]}>
+                        {step.done && <Ionicons name={delayed ? 'alert' : 'checkmark'} size={11} color={delayed ? colors.onPrimary : colors.onAccent} />}
+                      </View>
+                      {i < steps.length - 1 && <View style={[s.line, steps[i + 1].done && { backgroundColor: colors.accent }]} />}
+                    </View>
+                    <Text style={[s.stepText, !step.done && { color: colors.hint }]}>{step.task}</Text>
                   </View>
-                </View>
-              ))}
+                );
+              })}
+
+              <Text style={s.meta}>
+                Updated {fmtDateTime(b.updated_at)}
+                {lastNotice ? ` · ${lastNotice.subject}` : ''}
+              </Text>
 
               {b.status === 'Pending' && (
                 <Button
                   title="Cancel booking"
                   variant="dangerOutline"
-                  size="md"
                   block
                   loading={working}
                   onPress={() => cancelBooking(b.id, b.ticket)}
-                  style={{ marginTop: spacing.sm }}
+                  style={{ marginTop: spacing.md }}
                 />
               )}
-            </View>
+            </Card>
           );
         })
       )}
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  ticket: { ...type.caption, fontWeight: '600', letterSpacing: 0.5 },
+  title: { ...type.title, fontSize: 18, marginTop: spacing.sm },
+  sub: { ...type.subhead, marginTop: 2 },
+  step: { flexDirection: 'row', minHeight: 36 },
+  rail: { width: 20, alignItems: 'center', marginRight: spacing.smd },
+  node: { width: 18, height: 18, borderRadius: radius.full, borderWidth: 2, borderColor: colors.muted, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  line: { flex: 1, width: 2, backgroundColor: colors.line, marginVertical: 2 },
+  stepText: { ...type.label, fontWeight: '500', paddingTop: 1, flex: 1 },
+  meta: { ...type.caption, marginTop: spacing.sm },
+});
