@@ -18,7 +18,7 @@ const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [
 
 // bookings link to profiles twice (customer + mechanic), so name the foreign key.
 const BOOKING_SELECT =
-  '*, motorcycles(model, plate, odometer), profiles:profiles!bookings_customer_id_fkey(full_name, email), mechanic:profiles!bookings_assigned_mechanic_id_fkey(full_name)';
+  '*, motorcycles(model, plate, odometer), profiles:profiles!bookings_customer_id_fkey(full_name, email, phone, address), mechanic:profiles!bookings_assigned_mechanic_id_fkey(full_name)';
 
 // Fetches everything in one go. Row Level Security in the database decides
 // what each user is allowed to see.
@@ -31,7 +31,7 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     supabase.from('services').select('*').order('price', { ascending: true }),
     supabase.rpc('taken_slots'),
     me.role === 'staff'
-      ? supabase.from('profiles').select('id, email, full_name, role').order('full_name')
+      ? supabase.from('profiles').select('id, email, full_name, role, phone, address').order('full_name')
       : Promise.resolve({ data: [] as Profile[], error: null }),
   ]);
   const firstError = b.error || m.error || n.error || s.error || t.error || p.error;

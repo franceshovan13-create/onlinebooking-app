@@ -43,3 +43,17 @@ export const initialsOf = (name: string) => {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
+
+// Philippine mobile numbers. Accepts 0917..., 917..., +63917... or 63917...
+// (spaces/dashes ignored) and returns 09XXXXXXXXX, '' for empty input, or null
+// when invalid. Mirrors normalize_ph_mobile() in the database.
+export const normalizePhone = (raw: string): string | null => {
+  let d = digitsOnly(raw);
+  if (!d) return '';
+  if (/^639\d{9}$/.test(d)) d = `0${d.slice(2)}`;
+  else if (/^9\d{9}$/.test(d)) d = `0${d}`;
+  return /^09\d{9}$/.test(d) ? d : null;
+};
+
+// 09171234567 -> 0917 123 4567
+export const formatPhone = (p: string) => (p.length === 11 ? `${p.slice(0, 4)} ${p.slice(4, 7)} ${p.slice(7)}` : p);

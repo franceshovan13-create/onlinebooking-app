@@ -2,7 +2,7 @@ export type Status = 'Pending' | 'In Progress' | 'Delayed' | 'Completed' | 'Canc
 export type Role = 'customer' | 'staff' | 'mechanic';
 export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'jobs' | 'services' | 'customers';
 
-export type Profile = { id: string; email: string; full_name: string; role: Role };
+export type Profile = { id: string; email: string; full_name: string; role: Role; phone: string; address: string };
 export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number };
 export type Service = { id: string; title: string; price: number; active: boolean };
 export type Day = { key: string; month: string; num: number; weekday: string };
@@ -27,7 +27,7 @@ export type Booking = {
   created_at: string;
   updated_at: string;
   motorcycles: { model: string; plate: string; odometer: number } | null;
-  profiles: { full_name: string; email: string } | null; // the customer
+  profiles: { full_name: string; email: string; phone: string; address: string } | null; // the customer
   mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
 };
 
