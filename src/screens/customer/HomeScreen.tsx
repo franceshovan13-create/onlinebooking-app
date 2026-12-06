@@ -113,7 +113,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
                 onPress={() => go('book', { serviceId: q.id })}
                 accessibilityRole="button"
                 accessibilityLabel={`Book ${q.title}`}
-                style={({ pressed }) => [s.quick, pressed && { backgroundColor: colors.soft }]}
+                style={({ pressed }) => [s.quick, pressed && { backgroundColor: colors.pressed }]}
               >
                 <Text style={s.quickTitle} numberOfLines={2}>
                   {q.title}

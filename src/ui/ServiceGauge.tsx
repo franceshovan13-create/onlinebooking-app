@@ -47,14 +47,14 @@ export function ServiceGauge({ bike }: { bike: Motorcycle }) {
           const b = point(deg, R - STROKE - (major ? 14 : 9));
           return <Line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={major ? colors.onPrimaryMuted : colors.onPrimaryLine} strokeWidth={2} strokeLinecap="round" />;
         })}
-        <Path d={arc(SWEEP)} stroke={colors.onPrimaryLine} strokeWidth={STROKE} strokeLinecap="round" fill="none" />
+        <Path d={arc(SWEEP)} stroke={due ? colors.onPrimaryLine : colors.accentTrack} strokeWidth={STROKE} strokeLinecap="round" fill="none" />
         {ridden > 0 && <Path d={arc(SWEEP * ridden)} stroke={fill} strokeWidth={STROKE} strokeLinecap="round" fill="none" />}
       </Svg>
 
       <View style={s.center} pointerEvents="none">
         <Text style={s.label}>{kmLeft > 0 ? 'Next service in' : 'Service overdue'}</Text>
         <Text style={[s.value, due && { color: colors.onPrimaryWarn }]}>{Math.abs(kmLeft).toLocaleString()}</Text>
-        <Text style={s.unit}>{kmLeft > 0 ? 'km' : 'km over'}</Text>
+        <Text style={[s.unit, !due && { color: colors.accent }]}>{kmLeft > 0 ? 'km' : 'km over'}</Text>
       </View>
     </View>
   );

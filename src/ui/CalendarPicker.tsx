@@ -107,7 +107,7 @@ const s = StyleSheet.create({
   cell: { width: '14.2857%', alignItems: 'center', justifyContent: 'center', height: 44 },
   weekLabel: { ...type.caption, fontWeight: '600' },
   day: { width: 38, height: 38, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
-  dayPressed: { backgroundColor: colors.soft },
+  dayPressed: { backgroundColor: colors.pressed },
   daySelected: { backgroundColor: colors.primary },
   dayText: { fontSize: 15, fontWeight: '500', color: colors.ink },
   dayTextOff: { color: colors.faint },

@@ -36,7 +36,7 @@ function Option({ selected, onPress, children }: { selected: boolean; onPress: (
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
-      style={({ pressed }) => [w.option, selected && w.optionOn, pressed && !selected && { backgroundColor: colors.soft }]}
+      style={({ pressed }) => [w.option, selected && w.optionOn, pressed && !selected && { backgroundColor: colors.pressed }]}
     >
       <View style={{ flex: 1 }}>{children}</View>
       <View style={[w.radio, selected && w.radioOn]}>{selected && <View style={w.radioDot} />}</View>

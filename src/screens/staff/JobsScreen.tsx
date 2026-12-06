@@ -243,7 +243,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                   return (
                     <Pressable
                       key={m.id}
-                      style={({ pressed }) => [f.pickItem, i > 0 && f.pickDivider, pressed && { backgroundColor: colors.soft }]}
+                      style={({ pressed }) => [f.pickItem, i > 0 && f.pickDivider, pressed && { backgroundColor: colors.pressed }]}
                       onPress={() => assign(b, m.id)}
                       disabled={working}
                       accessibilityRole="button"

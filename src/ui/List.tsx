@@ -36,7 +36,7 @@ type RowProps = {
 };
 
 // One row inside a ListGroup.
-export function ListRow({ title, subtitle, meta, value, valueStrong, icon, iconColor = colors.primary, right, onPress, chevron, accessibilityLabel }: RowProps) {
+export function ListRow({ title, subtitle, meta, value, valueStrong, icon, iconColor = colors.accentInk, right, onPress, chevron, accessibilityLabel }: RowProps) {
   const showChevron = chevron ?? !!onPress;
   const content = (
     <>
@@ -77,7 +77,7 @@ const s = StyleSheet.create({
   group: { backgroundColor: colors.card, borderRadius: radius.lg, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.line, overflow: 'hidden', marginBottom: spacing.smd },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, marginLeft: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.smd, paddingHorizontal: spacing.md, minHeight: 52 },
-  pressed: { backgroundColor: colors.soft },
+  pressed: { backgroundColor: colors.pressed },
   iconBox: { width: 34, height: 34, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: spacing.smd },
   body: { flex: 1, marginRight: spacing.sm },
   title: { ...type.bodyStrong, fontSize: 14 },

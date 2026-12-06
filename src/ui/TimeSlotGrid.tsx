@@ -22,7 +22,7 @@ export function TimeSlotGrid({ value, onChange, isTaken }: { value: string | nul
                 <Pressable
                   key={t}
                   disabled={taken}
-                  style={({ pressed }) => [s.slot, selected && s.slotOn, taken && s.slotTaken, pressed && !selected && { backgroundColor: colors.soft }]}
+                  style={({ pressed }) => [s.slot, selected && s.slotOn, taken && s.slotTaken, pressed && !selected && { backgroundColor: colors.pressed }]}
                   onPress={() => onChange(t)}
                   accessibilityRole="radio"
                   accessibilityLabel={taken ? `${t}, booked` : t}

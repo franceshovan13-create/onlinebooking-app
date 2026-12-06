@@ -5,13 +5,14 @@ import type { TextStyle } from 'react-native';
 // The app is light-only (status bar is dark-content everywhere).
 //
 // Look: flat and quiet. White surfaces on a near-white background, hairline
-// borders instead of shadows, near-black for actions, mint green for highlights.
+// borders instead of shadows, forest-black for actions, emerald green for
+// highlights, links, active tabs and pressed states.
 
 export const colors = {
   // surfaces (soft neutral greys with a hint of green)
-  bg: '#F2F4F2', // screen background
+  bg: '#F6F7F6', // screen background
   card: '#FFFFFF', // cards, inputs, panels
-  soft: '#ECEFEC', // subtle fills: badges, soft buttons, pressed rows
+  soft: '#ECEFEC', // subtle fills: badges, soft buttons
   line: '#E2E6E2', // borders and hairlines
   muted: '#CFD5D0', // inactive dots, timeline nodes, progress track
 
@@ -21,20 +22,22 @@ export const colors = {
   hint: '#98A19A', // placeholders, tertiary text
   faint: '#CBD1CC', // unavailable text (closed calendar days)
 
-  // brand: near-black for actions and selected states, mint green for highlights
-  primary: '#121A15', // main buttons, avatars, selected chips/days/slots
-  primaryMuted: '#2B342E', // secondary filled buttons
-  primarySoft: '#EEF1EE', // tinted fill behind icons, selected option cards
+  // brand: forest-black for actions and dark cards, emerald green for highlights
+  primary: '#111814', // main buttons, avatars, selected chips/days/slots, dark bike card
+  primaryMuted: '#26302A', // secondary filled buttons
+  primarySoft: '#ECFDF5', // green-tinted fill behind icons, selected option cards
   onPrimary: '#FFFFFF', // text/icons on primary or any dark fill
   onPrimaryFill: 'rgba(255,255,255,0.18)', // translucent pill on a dark fill
   onPrimaryMuted: '#9AA69E', // secondary text on dark surfaces
   onPrimaryLine: 'rgba(255,255,255,0.12)', // hairlines and progress track on dark surfaces
   onPrimaryWarn: '#FCD34D', // service reminder text on dark surfaces
-  accent: '#8BEA9F', // mint: key action buttons, progress, active dots (fill only, never text on white)
-  onAccent: '#0E1411', // text/icons on the mint fill
-  accentInk: '#15803D', // green text/icons on white (links, "Done", tags)
-  accentSoft: '#E9FBEE', // tinted fill for highlighted items
-  accentLine: '#B9F0C7', // border for highlighted items
+  accent: '#10B981', // emerald: key action buttons, progress, active dots (fill only, never text on white)
+  onAccent: '#0E1411', // text/icons on the emerald fill (7:1 contrast)
+  accentInk: '#047857', // green text/icons on white: links, active tabs, list icons
+  accentSoft: '#ECFDF5', // tinted fill for highlighted items
+  accentLine: '#A7F3D0', // border for highlighted items
+  accentTrack: 'rgba(16,185,129,0.22)', // unfilled progress track on dark surfaces
+  pressed: '#E3F5EC', // pressed rows, options and tiles
 
   // feedback
   danger: '#DC2626',
