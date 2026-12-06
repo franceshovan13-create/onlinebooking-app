@@ -63,6 +63,7 @@ export const statusColors = {
   Delayed: '#DC2626',
   Completed: '#15803D',
   Cancelled: '#64748B',
+  'No-show': '#7C3AED',
 } as const;
 
 // 4-point grid. 12 and 20 recur in the layouts, so they are named steps.

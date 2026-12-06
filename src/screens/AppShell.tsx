@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../hooks/useAppData';
-import { ACTIVE_STATUSES, DEV_VIEW_SWITCH } from '../lib/constants';
+import { ACTIVE_STATUSES, CLOSED_STATUSES, DEV_VIEW_SWITCH } from '../lib/constants';
 import { supabase } from '../lib/supabase';
 import type { AppCtx, Flash, Profile, Screen } from '../lib/types';
 import { AppHeader } from '../ui/AppHeader';
@@ -36,7 +36,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const [flash, setFlash] = useState<Flash | null>(null);
   const [bookServiceId, setBookServiceId] = useState<string | null>(null);
 
-  const { allBookings, allBikes, notices, services, takenSlots, people, loaded, loadError, sync } = useAppData(profile);
+  const { allBookings, allBikes, notices, services, takenSlots, closures, people, loaded, loadError, sync } = useAppData(profile);
   const banner: Flash | null = flash ?? (loadError ? { type: 'error', text: loadError } : null);
 
   const say = useCallback((type: 'error' | 'ok', text: string) => setFlash({ type, text }), []);
@@ -80,9 +80,10 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     notices,
     services,
     takenSlots,
+    closures,
     activeBookings: bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)),
     completedBookings: bookings.filter((b) => b.status === 'Completed'),
-    closedBookings: bookings.filter((b) => b.status === 'Completed' || b.status === 'Cancelled'),
+    closedBookings: bookings.filter((b) => CLOSED_STATUSES.includes(b.status)),
     sync,
     say,
     go,
@@ -118,7 +119,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
       <AppHeader
         name={profile.full_name}
         tag={isStaff ? 'Staff' : isMechanic ? 'Mechanic' : undefined}
-        showBell={!isStaff}
+        showBell
         unread={unread}
         onBell={openBell}
         onAvatar={() => setShowProfile(true)}

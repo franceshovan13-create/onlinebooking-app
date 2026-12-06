@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, TIME_SLOTS } from '../../lib/constants';
-import { labelFromKey, peso, toDay } from '../../lib/format';
+import { labelFromKey, peso } from '../../lib/format';
+import { closedDays, dayKeyFromToday, fullDays } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Service } from '../../lib/types';
 import { Button } from '../../ui/Button';
@@ -14,6 +15,7 @@ import { IconButton } from '../../ui/IconButton';
 import { InfoRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { TextField } from '../../ui/TextField';
+import { TimeSlotGrid } from '../../ui/TimeSlotGrid';
 import { colors, radius, spacing, type } from '../../ui/theme';
 
 // Edit the wording of each step here.
@@ -44,15 +46,11 @@ function Option({ selected, onPress, children }: { selected: boolean; onPress: (
 
 // Customer: Book a repair. One step at a time with a progress bar on top.
 export function BookScreen({ ctx }: { ctx: AppCtx }) {
-  const { bikes, services, takenSlots, bookServiceId, say, sync, go } = ctx;
+  const { bikes, services, takenSlots, closures, bookServiceId, say, sync, go } = ctx;
 
   // earliest = tomorrow, latest = MAX_ADVANCE_DAYS from today
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const latest = new Date();
-  latest.setDate(latest.getDate() + MAX_ADVANCE_DAYS);
-  const minKey = toDay(tomorrow).key;
-  const maxKey = toDay(latest).key;
+  const minKey = dayKeyFromToday(1);
+  const maxKey = dayKeyFromToday(MAX_ADVANCE_DAYS);
 
   const [pickedBike, setSelBike] = useState<string | null>(null);
   const [selService, setSelService] = useState<Service | null>(() => services.find((s) => s.id === bookServiceId && s.active) ?? null);
@@ -78,13 +76,8 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
 
   const isSlotTaken = (time: string) => takenSlots.some((s) => s.service_date === selDate && s.time_slot === time);
 
-  // days where every time slot is already taken
-  const fullKeys = new Set<string>();
-  const perDay: Record<string, number> = {};
-  takenSlots.forEach((t) => {
-    perDay[t.service_date] = (perDay[t.service_date] ?? 0) + 1;
-    if (perDay[t.service_date] >= TIME_SLOTS.length) fullKeys.add(t.service_date);
-  });
+  const fullKeys = fullDays(takenSlots);
+  const closedKeys = closedDays(closures);
   const freeCount = selDate ? TIME_SLOTS.filter((t) => !isSlotTaken(t)).length : 0;
 
   const confirmBooking = async () => {
@@ -173,47 +166,20 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
             maxKey={maxKey}
             closedWeekdays={CLOSED_WEEKDAYS}
             fullKeys={fullKeys}
+            closedKeys={closedKeys}
           />
         );
 
-      case 'time': {
+      case 'time':
         if (!selDate) return <Text style={w.helper}>Go back and pick a date first.</Text>;
-        const groups = [
-          { title: 'Morning', list: TIME_SLOTS.filter((t) => t.endsWith('AM')) },
-          { title: 'Afternoon', list: TIME_SLOTS.filter((t) => t.endsWith('PM')) },
-        ];
         return (
           <View>
             <Text style={w.helper}>
               {labelFromKey(selDate)} · {freeCount} of {TIME_SLOTS.length} times available
             </Text>
-            {groups.map((g) => (
-              <View key={g.title} style={{ marginTop: spacing.md }}>
-                <Text style={w.groupTitle}>{g.title}</Text>
-                <View style={w.timeGrid}>
-                  {g.list.map((t) => {
-                    const taken = isSlotTaken(t);
-                    const selected = selTime === t;
-                    return (
-                      <Pressable
-                        key={t}
-                        disabled={taken}
-                        style={({ pressed }) => [w.slot, selected && w.slotOn, taken && w.slotTaken, pressed && !selected && { backgroundColor: colors.soft }]}
-                        onPress={() => setSelTime(t)}
-                        accessibilityRole="radio"
-                        accessibilityLabel={taken ? `${t}, booked` : t}
-                        accessibilityState={{ checked: selected, disabled: taken }}
-                      >
-                        <Text style={[w.slotText, selected && { color: colors.onPrimary }, taken && w.slotTextTaken]}>{t}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            ))}
+            <TimeSlotGrid value={selTime} onChange={setSelTime} isTaken={isSlotTaken} />
           </View>
         );
-      }
 
       case 'notes':
         return (
@@ -307,13 +273,6 @@ const w = StyleSheet.create({
   linkBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.sm, alignSelf: 'flex-start' },
   link: { ...type.label, color: colors.accentInk },
   helper: type.subhead,
-  groupTitle: { ...type.overline, marginBottom: spacing.sm },
-  timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  slot: { minWidth: 100, height: 44, paddingHorizontal: spacing.smd, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
-  slotOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  slotTaken: { backgroundColor: colors.soft, borderColor: colors.soft },
-  slotText: { ...type.label, fontWeight: '500' },
-  slotTextTaken: { color: colors.hint, textDecorationLine: 'line-through' },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm, paddingTop: spacing.smd, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   totalLabel: type.bodyStrong,
   total: type.title,

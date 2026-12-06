@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import type { Booking, Motorcycle, Notice, Profile, Service, TakenSlot } from '../lib/types';
+import { toDay } from '../lib/format';
+import type { Booking, Closure, Motorcycle, Notice, Profile, Service, TakenSlot } from '../lib/types';
 
 type Lists = {
   allBookings: Booking[];
@@ -8,13 +9,14 @@ type Lists = {
   notices: Notice[];
   services: Service[];
   takenSlots: TakenSlot[];
+  closures: Closure[];
   people: Profile[];
 };
 type AppData = Lists & { loaded: boolean; loadError: string };
 // A list is null when its query failed, so the last good copy is kept.
 type FetchResult = { [K in keyof Lists]: Lists[K] | null } & { error: string };
 
-const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], people: [], loaded: false, loadError: '' };
+const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], loaded: false, loadError: '' };
 
 // bookings link to profiles twice (customer + mechanic), so name the foreign key.
 const BOOKING_SELECT =
@@ -23,24 +25,26 @@ const BOOKING_SELECT =
 // Fetches everything in one go. Row Level Security in the database decides
 // what each user is allowed to see.
 async function fetchAll(me: Profile): Promise<FetchResult> {
-  const [b, m, n, s, t, p] = await Promise.all([
+  const [b, m, n, s, t, c, p] = await Promise.all([
     supabase.from('bookings').select(BOOKING_SELECT).order('created_at', { ascending: false }),
     supabase.from('motorcycles').select('*').order('created_at', { ascending: false }),
     // Staff may read every notification (for booking activity), but the bell only shows their own.
     supabase.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(200),
     supabase.from('services').select('*').order('price', { ascending: true }),
     supabase.rpc('taken_slots'),
+    supabase.from('shop_closures').select('day, reason').gte('day', toDay(new Date()).key).order('day'),
     me.role === 'staff'
       ? supabase.from('profiles').select('id, email, full_name, role, phone, address').order('full_name')
       : Promise.resolve({ data: [] as Profile[], error: null }),
   ]);
-  const firstError = b.error || m.error || n.error || s.error || t.error || p.error;
+  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error;
   return {
     allBookings: (b.data as unknown as Booking[] | null) ?? null,
     allBikes: (m.data as Motorcycle[] | null) ?? null,
     notices: (n.data as Notice[] | null) ?? null,
     services: (s.data as Service[] | null) ?? null,
     takenSlots: (t.data as TakenSlot[] | null) ?? null,
+    closures: (c.data as Closure[] | null) ?? null,
     people: (p.data as Profile[] | null) ?? null,
     error: firstError ? firstError.message : '',
   };
@@ -52,6 +56,7 @@ const merge = (prev: AppData, r: FetchResult): AppData => ({
   notices: r.notices ?? prev.notices,
   services: r.services ?? prev.services,
   takenSlots: r.takenSlots ?? prev.takenSlots,
+  closures: r.closures ?? prev.closures,
   people: r.people ?? prev.people,
   loaded: true,
   loadError: r.error,
@@ -68,6 +73,7 @@ export function useAppData(me: Profile) {
   }, [me]);
 
   // first load + live updates: refresh whenever a booking or notification changes
+  // (closed days have no live feed; they refresh with everything else)
   useEffect(() => {
     let active = true;
     const refresh = () =>

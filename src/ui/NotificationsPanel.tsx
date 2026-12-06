@@ -9,7 +9,7 @@ export function NotificationsPanel({ visible, onClose, notices }: { visible: boo
   return (
     <Sheet visible={visible} title="Notifications" onClose={onClose}>
       {notices.length === 0 ? (
-        <EmptyState icon="notifications-outline" title="You're all caught up" text="Updates about your repairs will show up here." />
+        <EmptyState icon="notifications-outline" title="You're all caught up" text="Booking updates will show up here." />
       ) : (
         <ListGroup>
           {notices.map((n) => (

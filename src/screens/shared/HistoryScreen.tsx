@@ -22,7 +22,7 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
     <View>
       <ScreenHeader
         title={isStaff ? 'Finished jobs' : isMechanic ? 'My finished jobs' : 'Service history'}
-        subtitle={isWorker ? 'Completed and cancelled bookings.' : 'Your completed and cancelled bookings.'}
+        subtitle={isWorker ? 'Completed, cancelled and missed bookings.' : 'Your completed, cancelled and missed bookings.'}
       />
 
       {list.length === 0 ? (

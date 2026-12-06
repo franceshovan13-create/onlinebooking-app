@@ -20,10 +20,11 @@ type Props = {
   maxKey: string; // last date that can be picked
   closedWeekdays?: number[]; // 0 = Sunday ... 6 = Saturday
   fullKeys?: Set<string>; // dates with no free time left
+  closedKeys?: Set<string>; // one-off closed days (holidays)
 };
 
 // A month calendar. Days that cannot be booked are greyed out.
-export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays = [], fullKeys }: Props) {
+export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays = [], fullKeys, closedKeys }: Props) {
   const min = parseKey(minKey);
   const max = parseKey(maxKey);
   const start = value ? parseKey(value) : min;
@@ -71,7 +72,7 @@ export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays
           if (d === null) return <View key={`b${i}`} style={s.cell} />;
           const key = keyOf(view.y, view.m, d);
           const dow = new Date(view.y, view.m, d).getDay();
-          const unavailable = key < minKey || key > maxKey || closedWeekdays.includes(dow) || !!fullKeys?.has(key);
+          const unavailable = key < minKey || key > maxKey || closedWeekdays.includes(dow) || !!fullKeys?.has(key) || !!closedKeys?.has(key);
           const selected = value === key;
           return (
             <View key={key} style={s.cell}>

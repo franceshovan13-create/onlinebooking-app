@@ -1,4 +1,4 @@
-export type Status = 'Pending' | 'In Progress' | 'Delayed' | 'Completed' | 'Cancelled';
+export type Status = 'Pending' | 'In Progress' | 'Delayed' | 'Completed' | 'Cancelled' | 'No-show';
 export type Role = 'customer' | 'staff' | 'mechanic';
 export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'jobs' | 'services' | 'customers';
 
@@ -33,6 +33,7 @@ export type Booking = {
 
 export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null };
 export type TakenSlot = { service_date: string; time_slot: string };
+export type Closure = { day: string; reason: string }; // a one-off closed day (holiday)
 export type Flash = { type: 'error' | 'ok'; text: string };
 
 // Everything a screen needs, passed down from AppShell as one prop.
@@ -46,9 +47,10 @@ export type AppCtx = {
   notices: Notice[];
   services: Service[];
   takenSlots: TakenSlot[];
+  closures: Closure[]; // upcoming closed days
   activeBookings: Booking[];
   completedBookings: Booking[];
-  closedBookings: Booking[];
+  closedBookings: Booking[]; // completed, cancelled and no-show
   sync: () => Promise<void>;
   say: (type: 'error' | 'ok', text: string) => void;
   go: (screen: Screen, opts?: { serviceId?: string }) => void;
