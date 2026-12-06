@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { SERVICE_INTERVAL_KM } from '../../lib/constants';
 import { fmtDateTime, labelFromKey, peso } from '../../lib/format';
 import type { AppCtx } from '../../lib/types';
 import { serviceReminder } from '../../ui/BikeCard';
@@ -10,6 +9,7 @@ import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ListGroup, ListRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { ServiceGauge } from '../../ui/ServiceGauge';
 import { Section } from '../../ui/Section';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { colors, radius, spacing, type } from '../../ui/theme';
@@ -29,8 +29,6 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
   const quick = services.filter((s) => s.active);
   const firstName = profile.full_name.trim().split(/\s+/)[0];
   const reminder = bike ? serviceReminder(bike) : null;
-  // share of the service interval already ridden (0 = just serviced, 1 = due)
-  const ridden = bike ? Math.min(1, Math.max(0, 1 - (bike.next_service_km - bike.odometer) / SERVICE_INTERVAL_KM)) : 0;
 
   return (
     <View>
@@ -55,30 +53,18 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
             )}
           </View>
 
-          <View style={s.photoWrap}>
-            <Image source={require('../../../assets/images/pcx.jpg')} style={s.photo} resizeMode="contain" />
-          </View>
+          <ServiceGauge bike={bike} />
 
-          {/* service interval as a route line: last service -> odometer -> next service */}
-          <View style={s.route}>
-            <View>
-              <Text style={s.routeValue}>{bike.odometer.toLocaleString()} km</Text>
-              <Text style={s.routeLabel}>Odometer</Text>
+          <View style={s.readings}>
+            <View style={s.reading}>
+              <Text style={s.readingLabel}>Odometer</Text>
+              <Text style={s.readingValue}>{bike.odometer.toLocaleString()} km</Text>
             </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={s.routeValue}>{bike.next_service_km.toLocaleString()} km</Text>
-              <Text style={s.routeLabel}>Next service</Text>
+            <View style={s.readingDivider} />
+            <View style={s.reading}>
+              <Text style={s.readingLabel}>Service at</Text>
+              <Text style={s.readingValue}>{bike.next_service_km.toLocaleString()} km</Text>
             </View>
-          </View>
-          <View
-            style={s.track}
-            accessible
-            accessibilityLabel={`${Math.round(ridden * 100)} percent of the way to the next service`}
-          >
-            <View style={[s.trackFill, { width: `${ridden * 100}%` }]} />
-            <View style={[s.trackDot, s.trackDotStart]} />
-            <View style={[s.trackDot, s.trackDotNow, { left: `${ridden * 100}%` }]} />
-            <View style={[s.trackDot, s.trackDotEnd]} />
           </View>
 
           {reminder && (
@@ -162,17 +148,11 @@ const s = StyleSheet.create({
   plate: { ...type.caption, color: colors.onPrimaryMuted, fontWeight: '600', letterSpacing: 0.5, marginTop: 2 },
   switch: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm + 2, paddingVertical: spacing.xs + 1, borderRadius: radius.full, backgroundColor: colors.onPrimaryFill },
   switchText: { ...type.caption, color: colors.onPrimary, fontWeight: '600' },
-  photoWrap: { backgroundColor: colors.card, borderRadius: radius.lg, borderCurve: 'continuous', marginTop: spacing.md, overflow: 'hidden' },
-  photo: { width: '100%', height: 170 },
-  route: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.mdl },
-  routeValue: { ...type.headline, fontWeight: '700', color: colors.onPrimary },
-  routeLabel: { ...type.caption, color: colors.onPrimaryMuted, marginTop: 2 },
-  track: { height: 2, backgroundColor: colors.onPrimaryLine, borderRadius: radius.full, marginTop: spacing.md, marginHorizontal: 5, justifyContent: 'center' },
-  trackFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: colors.accent, borderRadius: radius.full },
-  trackDot: { position: 'absolute', width: 10, height: 10, borderRadius: radius.full, marginLeft: -5 },
-  trackDotStart: { left: 0, backgroundColor: colors.accent },
-  trackDotNow: { width: 14, height: 14, marginLeft: -7, backgroundColor: colors.primary, borderWidth: 3, borderColor: colors.accent },
-  trackDotEnd: { left: '100%', backgroundColor: colors.onPrimaryMuted },
+  readings: { flexDirection: 'row', marginTop: spacing.sm, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.onPrimaryLine },
+  reading: { flex: 1, alignItems: 'center' },
+  readingDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.onPrimaryLine },
+  readingLabel: { ...type.caption, color: colors.onPrimaryMuted },
+  readingValue: { ...type.headline, fontWeight: '700', color: colors.onPrimary, marginTop: 2 },
   reminder: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginTop: spacing.md, padding: spacing.smd, borderRadius: radius.md, backgroundColor: colors.onPrimaryFill },
   reminderText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.onPrimaryWarn },
   repairHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },

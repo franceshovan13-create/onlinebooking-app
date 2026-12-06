@@ -1,0 +1,69 @@
+import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Line, Path } from 'react-native-svg';
+import { SERVICE_INTERVAL_KM } from '../lib/constants';
+import type { Motorcycle } from '../lib/types';
+import { colors, spacing, type } from './theme';
+
+// Speedometer-style dial for the dark Home card: the arc fills as the bike
+// gets closer to its next service. Turns amber when service is due.
+
+const SIZE = 232;
+const STROKE = 12;
+const R = (SIZE - STROKE) / 2;
+const C = SIZE / 2;
+const START = 150; // degrees, clockwise from 3 o'clock (lower left)
+const SWEEP = 240; // lower left, over the top, to lower right
+const HEIGHT = Math.ceil(C + R * Math.sin((30 * Math.PI) / 180) + STROKE);
+const TICKS = 13;
+
+const point = (deg: number, r: number) => {
+  const a = (deg * Math.PI) / 180;
+  return { x: C + r * Math.cos(a), y: C + r * Math.sin(a) };
+};
+
+const arc = (sweep: number) => {
+  const a = point(START, R);
+  const b = point(START + sweep, R);
+  return `M ${a.x} ${a.y} A ${R} ${R} 0 ${sweep > 180 ? 1 : 0} 1 ${b.x} ${b.y}`;
+};
+
+export function ServiceGauge({ bike }: { bike: Motorcycle }) {
+  const kmLeft = bike.next_service_km - bike.odometer;
+  const ridden = Math.min(1, Math.max(0, 1 - kmLeft / SERVICE_INTERVAL_KM));
+  const due = kmLeft <= 500;
+  const fill = due ? colors.onPrimaryWarn : colors.accent;
+
+  return (
+    <View
+      style={s.wrap}
+      accessible
+      accessibilityLabel={kmLeft > 0 ? `Next service in ${kmLeft.toLocaleString()} kilometres` : `Service overdue by ${(-kmLeft).toLocaleString()} kilometres`}
+    >
+      <Svg width={SIZE} height={HEIGHT}>
+        {Array.from({ length: TICKS }, (_, i) => {
+          const deg = START + (SWEEP * i) / (TICKS - 1);
+          const major = i % 3 === 0;
+          const a = point(deg, R - STROKE - 4);
+          const b = point(deg, R - STROKE - (major ? 14 : 9));
+          return <Line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={major ? colors.onPrimaryMuted : colors.onPrimaryLine} strokeWidth={2} strokeLinecap="round" />;
+        })}
+        <Path d={arc(SWEEP)} stroke={colors.onPrimaryLine} strokeWidth={STROKE} strokeLinecap="round" fill="none" />
+        {ridden > 0 && <Path d={arc(SWEEP * ridden)} stroke={fill} strokeWidth={STROKE} strokeLinecap="round" fill="none" />}
+      </Svg>
+
+      <View style={s.center} pointerEvents="none">
+        <Text style={s.label}>{kmLeft > 0 ? 'Next service in' : 'Service overdue'}</Text>
+        <Text style={[s.value, due && { color: colors.onPrimaryWarn }]}>{Math.abs(kmLeft).toLocaleString()}</Text>
+        <Text style={s.unit}>{kmLeft > 0 ? 'km' : 'km over'}</Text>
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  wrap: { alignSelf: 'center', width: SIZE, height: HEIGHT, marginTop: spacing.md },
+  center: { position: 'absolute', left: 0, right: 0, top: C - 44, alignItems: 'center' },
+  label: { ...type.caption, color: colors.onPrimaryMuted },
+  value: { fontSize: 40, fontWeight: '700', letterSpacing: -1, color: colors.onPrimary, fontVariant: ['tabular-nums'], marginTop: 2 },
+  unit: { ...type.label, color: colors.onPrimaryMuted },
+});

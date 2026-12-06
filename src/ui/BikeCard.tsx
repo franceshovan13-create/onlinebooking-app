@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { SERVICE_INTERVAL_KM } from '../lib/constants';
 import type { Motorcycle } from '../lib/types';
 import { Banner } from './Banner';
 import { Card } from './Card';
@@ -12,24 +14,27 @@ export const serviceReminder = (bike: Motorcycle) => {
   return kmLeft > 0 ? `Service due in ${kmLeft.toLocaleString()} km. Book ahead to get your preferred time.` : 'Service overdue. Please book a service soon.';
 };
 
-// Motorcycle summary: photo, model, plate and the two readings.
+// Motorcycle summary: icon, model, plate, the two readings and service progress.
 // Pass children to add actions at the bottom of the card.
 export function BikeCard({ bike, children }: { bike: Motorcycle; children?: ReactNode }) {
   const reminder = serviceReminder(bike);
   return (
     <Card style={{ marginBottom: spacing.md }}>
-      <View style={s.photoWrap}>
-        <Image source={require('../../assets/images/pcx.jpg')} style={s.photo} resizeMode="contain" />
-      </View>
       <View style={s.head}>
-        <Text style={s.model} numberOfLines={1}>
-          {bike.model}
-        </Text>
-        <View style={s.plate}>
-          <Text style={s.plateText}>{bike.plate}</Text>
+        <View style={s.iconTile}>
+          <MaterialCommunityIcons name="motorbike" size={26} color={colors.ink} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.model} numberOfLines={1}>
+            {bike.model}
+          </Text>
+          <View style={s.plate}>
+            <Text style={s.plateText}>{bike.plate}</Text>
+          </View>
         </View>
       </View>
       <BikeStats bike={bike} />
+      <ServiceBar bike={bike} />
       {reminder && <Banner type="warning" text={reminder} style={{ marginTop: spacing.smd }} />}
       {children}
     </Card>
@@ -54,16 +59,28 @@ export function BikeStats({ bike }: { bike: Motorcycle }) {
   );
 }
 
+// Share of the service interval already ridden (empty = just serviced, full = due).
+function ServiceBar({ bike }: { bike: Motorcycle }) {
+  const kmLeft = bike.next_service_km - bike.odometer;
+  const ridden = Math.min(1, Math.max(0, 1 - kmLeft / SERVICE_INTERVAL_KM));
+  return (
+    <View style={s.bar} accessible accessibilityLabel={`${Math.round(ridden * 100)} percent of the service interval ridden`}>
+      <View style={[s.barFill, { width: `${ridden * 100}%` }, kmLeft <= 500 && { backgroundColor: colors.danger }]} />
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
-  photoWrap: { backgroundColor: colors.bg, borderRadius: radius.md, marginBottom: spacing.smd, overflow: 'hidden' },
-  photo: { width: '100%', height: 150 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  model: { ...type.headline, flex: 1 },
-  plate: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 2 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd },
+  iconTile: { width: 52, height: 52, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentLine, alignItems: 'center', justifyContent: 'center' },
+  model: { ...type.headline },
+  plate: { alignSelf: 'flex-start', marginTop: spacing.xs, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 2 },
   plateText: { ...type.caption, color: colors.ink, fontWeight: '600', letterSpacing: 0.5 },
   stats: { flexDirection: 'row', marginTop: spacing.smd, paddingTop: spacing.smd, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   stat: { flex: 1 },
   statDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginHorizontal: spacing.md },
   statLabel: { ...type.caption },
   statValue: { ...type.bodyStrong, marginTop: 2 },
+  bar: { height: 4, borderRadius: radius.full, backgroundColor: colors.soft, marginTop: spacing.smd, overflow: 'hidden' },
+  barFill: { height: '100%', borderRadius: radius.full, backgroundColor: colors.accent },
 });
