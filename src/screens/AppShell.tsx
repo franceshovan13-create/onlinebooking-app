@@ -33,6 +33,9 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const [screen, setScreen] = useState<Screen>(isWorker ? 'jobs' : 'home');
   const [showProfile, setShowProfile] = useState(false);
   const [showNotices, setShowNotices] = useState(false);
+  // Ids that were unread when the bell was opened; they stay tinted while the
+  // panel is open even though opening it marks them read.
+  const [freshIds, setFreshIds] = useState<string[]>([]);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [bookServiceId, setBookServiceId] = useState<string | null>(null);
 
@@ -52,8 +55,10 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     setScreen(next === 'staff' ? 'jobs' : 'home');
   };
   const openBell = async () => {
+    const unreadIds = notices.filter((n) => !n.read_at).map((n) => n.id);
+    setFreshIds(unreadIds);
     setShowNotices(true);
-    if (notices.some((n) => !n.read_at)) {
+    if (unreadIds.length > 0) {
       await supabase.rpc('mark_notifications_read');
       sync();
     }
@@ -152,7 +157,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
       <TabBar tabs={tabs} active={screen} onSelect={go} />
 
-      <NotificationsPanel visible={showNotices} onClose={() => setShowNotices(false)} notices={notices} />
+      <NotificationsPanel visible={showNotices} onClose={() => setShowNotices(false)} notices={notices} freshIds={freshIds} />
 
       {/* mounted only while open, so the form starts fresh each time */}
       {showProfile && (
