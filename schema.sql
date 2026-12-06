@@ -2,7 +2,7 @@
 -- MotoCare database schema (Supabase / Postgres 17)
 --
 -- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-07
--- after migrations 20261206120000 .. 20261207120000 were applied.
+-- after migrations 20261206120000 .. 20261207130000 were applied.
 -- Use it to rebuild the database from scratch in the Supabase SQL Editor.
 -- Day-to-day changes go in supabase/migrations/, not here.
 --
@@ -932,5 +932,13 @@ alter publication supabase_realtime add table public.bookings, public.notificati
 -- from auth.users
 -- on conflict (id) do nothing;
 
--- Seed a service (staff can also add services from the Services tab):
--- insert into public.services (title, price) values ('Oil change', 350.00);
+-- Service catalogue (staff can add, edit or hide services from the Services tab).
+insert into public.services (id, title, price, active) values
+  ('tire_patch',    'Tire Patch / Vulcanizing & Air Check',        150, true),
+  ('battery_check', 'Battery Check & Charging System Test',        250, true),
+  ('chain_drive',   'Chain & Sprocket Cleaning / Adjustment',      350, true),
+  ('oil_change',    'Change Oil & Gear Oil',                       450, true),
+  ('cvt_cleaning',  'CVT Cleaning & Regreasing',                   550, true),
+  ('brake_inspect', 'Brake Pad / Shoe Replacement & Fluid Check',  650, true),
+  ('tune_up',       'General Tune-Up & Spark Plug Replacement',    750, true),
+  ('fi_cleaning',   'FI (Fuel Injector) & Throttle Body Cleaning', 850, true);

@@ -115,7 +115,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
                 accessibilityLabel={`Book ${q.title}`}
                 style={({ pressed }) => [s.quick, pressed && { backgroundColor: colors.pressed }]}
               >
-                <Text style={s.quickTitle} numberOfLines={2}>
+                <Text style={s.quickTitle} numberOfLines={3}>
                   {q.title}
                 </Text>
                 <Text style={s.quickPrice}>{peso(q.price)}</Text>
@@ -161,7 +161,7 @@ const s = StyleSheet.create({
   muted: { ...type.subhead },
   quickScroll: { marginHorizontal: -spacing.mdl },
   quickRow: { paddingHorizontal: spacing.mdl, gap: spacing.sm },
-  quick: { width: 140, minHeight: 84, justifyContent: 'space-between', padding: spacing.smd, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
+  quick: { width: 156, minHeight: 96, justifyContent: 'space-between', padding: spacing.smd, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
   quickTitle: { ...type.label },
   quickPrice: { ...type.label, fontWeight: '700', marginTop: spacing.sm },
 });
