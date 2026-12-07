@@ -1,6 +1,7 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { FLEX_WINDOWS, TIME_SLOTS } from '../lib/constants';
+import { PressableScale } from './motion';
 import { colors, radius, spacing, type } from './theme';
 
 const GROUPS = [
@@ -31,7 +32,7 @@ export function TimeSlotGrid({ value, onChange, isTaken }: Props) {
           const selected = value === w.value;
           return (
             <View key={w.value} style={s.halfCell}>
-              <Pressable
+              <PressableScale
                 disabled={taken}
                 onPress={() => onChange(w.value)}
                 style={({ pressed }) => [s.window, selected && s.on, taken && s.taken, pressed && !selected && s.pressed]}
@@ -49,7 +50,7 @@ export function TimeSlotGrid({ value, onChange, isTaken }: Props) {
                   </Text>
                 </View>
                 {selected && <Check />}
-              </Pressable>
+              </PressableScale>
             </View>
           );
         })}
@@ -65,7 +66,7 @@ export function TimeSlotGrid({ value, onChange, isTaken }: Props) {
               const selected = value === t;
               return (
                 <View key={t} style={s.thirdCell}>
-                  <Pressable
+                  <PressableScale
                     disabled={taken}
                     onPress={() => onChange(t)}
                     style={({ pressed }) => [s.slot, selected && s.on, taken && s.taken, pressed && !selected && s.pressed]}
@@ -80,7 +81,7 @@ export function TimeSlotGrid({ value, onChange, isTaken }: Props) {
                         <Check />
                       </View>
                     )}
-                  </Pressable>
+                  </PressableScale>
                 </View>
               );
             })}

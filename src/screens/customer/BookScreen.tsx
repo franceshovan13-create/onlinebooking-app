@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Animated from 'react-native-reanimated';
 import { ALL_SLOTS, CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, MAX_SERVICES } from '../../lib/constants';
 import { labelFromKey, peso } from '../../lib/format';
 import { closedDays, dayKeyFromToday, fullDays, slotLabel } from '../../lib/schedule';
@@ -16,7 +17,8 @@ import { InfoRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { TextField } from '../../ui/TextField';
 import { TimeSlotGrid } from '../../ui/TimeSlotGrid';
-import { colors, radius, spacing, type } from '../../ui/theme';
+import { PressableScale, stepBack, stepForward } from '../../ui/motion';
+import { colors, motion, radius, spacing, type } from '../../ui/theme';
 
 // Edit the wording of each step here.
 const STEPS: { key: string; title: string; text: string; note?: string }[] = [
@@ -32,7 +34,7 @@ const LAST = STEPS.length - 1;
 // A tappable option card with a radio circle (or a checkbox when `multi`) on the right.
 function Option({ selected, onPress, multi, children }: { selected: boolean; onPress: () => void; multi?: boolean; children: ReactNode }) {
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole={multi ? 'checkbox' : 'radio'}
       accessibilityState={{ checked: selected }}
@@ -44,7 +46,7 @@ function Option({ selected, onPress, multi, children }: { selected: boolean; onP
       ) : (
         <View style={[w.radio, selected && w.radioOn]}>{selected && <View style={w.radioDot} />}</View>
       )}
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -64,12 +66,15 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   const [notes, setNotes] = useState('');
   const [working, setWorking] = useState(false);
   const [step, setStep] = useState(0);
+  // which way the last step change went: content drifts in from the right going forward, from the left going back
+  const [dir, setDir] = useState<0 | 1 | -1>(0);
   const scrollRef = useRef<ScrollView>(null);
 
   // the only motorcycle is selected automatically
   const selBike = pickedBike ?? (bikes.length === 1 ? bikes[0].id : null);
 
   const goTo = (i: number) => {
+    setDir(i > step ? 1 : -1);
     setStep(i);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
@@ -243,7 +248,13 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
     <View style={{ flex: 1 }}>
       <View style={w.progressWrap}>
         <View style={w.progressTrack}>
-          <View style={[w.progressFill, { width: `${((step + 1) / STEPS.length) * 100}%` }]} />
+          {/* Reanimated CSS transition: the fill glides to each step's width */}
+          <Animated.View
+            style={[
+              w.progressFill,
+              { width: `${((step + 1) / STEPS.length) * 100}%`, transitionProperty: 'width', transitionDuration: motion.slow, transitionTimingFunction: 'ease-out' },
+            ]}
+          />
         </View>
         <Text style={w.stepCount}>
           Step {step + 1} of {STEPS.length}
@@ -251,17 +262,20 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       </View>
 
       <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={w.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Text style={w.title} accessibilityRole="header">
-          {current.title}
-        </Text>
-        <Text style={w.text}>{current.text}</Text>
-        {!!current.note && (
-          <View style={w.noteRow}>
-            <Ionicons name="time-outline" size={14} color={colors.accentInk} />
-            <Text style={w.note}>{current.note}</Text>
-          </View>
-        )}
-        <View style={{ marginTop: spacing.mdl }}>{renderStep(current.key)}</View>
+        {/* keyed by step, so each step mounts fresh and drifts in (no animation on first open) */}
+        <Animated.View key={step} entering={dir === 0 ? undefined : dir > 0 ? stepForward : stepBack}>
+          <Text style={w.title} accessibilityRole="header">
+            {current.title}
+          </Text>
+          <Text style={w.text}>{current.text}</Text>
+          {!!current.note && (
+            <View style={w.noteRow}>
+              <Ionicons name="time-outline" size={14} color={colors.accentInk} />
+              <Text style={w.note}>{current.note}</Text>
+            </View>
+          )}
+          <View style={{ marginTop: spacing.mdl }}>{renderStep(current.key)}</View>
+        </Animated.View>
       </ScrollView>
 
       <View style={w.bottom}>

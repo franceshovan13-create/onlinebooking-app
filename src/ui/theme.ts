@@ -133,4 +133,9 @@ export const motion = {
   fast: 150,
   base: 220,
   slow: 400,
+  gauge: 900, // the service gauge filling up
+  pressScale: 0.97, // how far tappable buttons and cards shrink while held
+  pressIn: 90, // ms to shrink on touch
+  spring: { damping: 18, stiffness: 380, mass: 0.6 }, // quick, barely-bouncing spring back on release
+  slide: 24, // px a step or slide drifts sideways while it fades in
 } as const;

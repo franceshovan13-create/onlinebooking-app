@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Button } from '../ui/Button';
-import { colors, radius, spacing, type } from '../ui/theme';
+import { colors, motion, radius, spacing, type } from '../ui/theme';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -49,6 +52,60 @@ const SHEET_MIN = 340; // enough for the text and footer on small phones
 // First screen a logged-out visitor sees: a swipeable overview of the system.
 // A dark hero (top ~52%) holds one emblem per slide; a fixed white sheet (bottom ~48%)
 // holds the text and the footer. Only the emblem and text swipe; the sheet stays put.
+type SlideData = (typeof SLIDES)[number];
+
+// One page. As it scrolls off centre, the emblem and the text fade and drift a
+// little further than the page itself, so the change reads as a soft cross-fade.
+function Slide({ slide, i, scrollX, pageWidth, heroHeight, emblem }: { slide: SlideData; i: number; scrollX: SharedValue<number>; pageWidth: number; heroHeight: number; emblem: number }) {
+  const emblemStyle = useAnimatedStyle(() => {
+    const d = scrollX.get() / pageWidth - i; // -1 (next page) .. 0 (centred) .. 1 (previous page)
+    return {
+      opacity: interpolate(Math.abs(d), [0, 0.6], [1, 0], Extrapolation.CLAMP),
+      transform: [{ translateX: d * motion.slide * 2 }, { scale: interpolate(Math.abs(d), [0, 1], [1, 0.92], Extrapolation.CLAMP) }],
+    };
+  });
+  const copyStyle = useAnimatedStyle(() => {
+    const d = scrollX.get() / pageWidth - i;
+    return {
+      opacity: interpolate(Math.abs(d), [0, 0.5], [1, 0], Extrapolation.CLAMP),
+      transform: [{ translateX: d * motion.slide * 3 }],
+    };
+  });
+
+  return (
+    <View style={{ width: pageWidth }}>
+      <View style={[s.hero, { height: heroHeight }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <Animated.View style={[s.halo, { width: emblem + 36, height: emblem + 36 }, emblemStyle]}>
+          <View style={[s.glass, { width: emblem, height: emblem }]}>
+            <MaterialCommunityIcons name={slide.icon} size={Math.round(emblem * 0.42)} color={colors.glassLine} />
+          </View>
+        </Animated.View>
+      </View>
+
+      <Animated.View style={[s.copy, copyStyle]}>
+        <Text style={s.tag}>{slide.tag}</Text>
+        <Text style={s.title} accessibilityRole="header">
+          {slide.title}
+        </Text>
+        <Text style={s.text}>{slide.text}</Text>
+      </Animated.View>
+    </View>
+  );
+}
+
+// One progress segment. Its fill grows with the swipe into its slide and stays
+// full for every slide already seen.
+function Segment({ i, scrollX, pageWidth }: { i: number; scrollX: SharedValue<number>; pageWidth: number }) {
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${interpolate(scrollX.get() / pageWidth, [i - 1, i], [0, 100], Extrapolation.CLAMP)}%`,
+  }));
+  return (
+    <View style={s.segment}>
+      <Animated.View style={[s.segmentFill, fillStyle]} />
+    </View>
+  );
+}
+
 export function WelcomeScreen({ onDone }: { onDone: () => void }) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -66,10 +123,18 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
 
   const onLayout = (e: LayoutChangeEvent) => setScreenHeight(e.nativeEvent.layout.height);
 
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const i = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
-    if (i !== index && i >= 0 && i < SLIDES.length) setIndex(i);
-  };
+  // Horizontal scroll position, tracked on the UI thread. The progress bar,
+  // the emblems and the text all follow it, so they move with the finger.
+  const scrollX = useSharedValue(0);
+  const shownIndex = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollX.set(e.contentOffset.x);
+    const i = Math.round(e.contentOffset.x / pageWidth);
+    if (i !== shownIndex.get() && i >= 0 && i < SLIDES.length) {
+      shownIndex.set(i);
+      scheduleOnRN(setIndex, i);
+    }
+  });
 
   const next = () => {
     if (last) onDone();
@@ -102,11 +167,11 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
 
         <View style={s.progress} accessible accessibilityRole="progressbar" accessibilityLabel={`Slide ${index + 1} of ${SLIDES.length}`}>
           {SLIDES.map((slide, i) => (
-            <View key={slide.key} style={[s.segment, i <= index && s.segmentOn]} />
+            <Segment key={slide.key} i={i} scrollX={scrollX} pageWidth={pageWidth} />
           ))}
         </View>
 
-        <ScrollView
+        <Animated.ScrollView
           ref={scrollRef}
           horizontal
           pagingEnabled
@@ -115,26 +180,10 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
           scrollEventThrottle={16}
           style={{ flex: 1 }}
         >
-          {SLIDES.map((slide) => (
-            <View key={slide.key} style={{ width: pageWidth }}>
-              <View style={[s.hero, { height: heroHeight }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <View style={[s.halo, { width: emblem + 36, height: emblem + 36 }]}>
-                  <View style={[s.glass, { width: emblem, height: emblem }]}>
-                    <MaterialCommunityIcons name={slide.icon} size={Math.round(emblem * 0.42)} color={colors.glassLine} />
-                  </View>
-                </View>
-              </View>
-
-              <View style={s.copy}>
-                <Text style={s.tag}>{slide.tag}</Text>
-                <Text style={s.title} accessibilityRole="header">
-                  {slide.title}
-                </Text>
-                <Text style={s.text}>{slide.text}</Text>
-              </View>
-            </View>
+          {SLIDES.map((slide, i) => (
+            <Slide key={slide.key} slide={slide} i={i} scrollX={scrollX} pageWidth={pageWidth} heroHeight={heroHeight} emblem={emblem} />
           ))}
-        </ScrollView>
+        </Animated.ScrollView>
 
         <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
           <Button title={last ? 'Get started' : 'Next'} variant="brand" icon="arrow-forward" iconRight size="lg" block onPress={next} />
@@ -173,8 +222,8 @@ const s = StyleSheet.create({
   skipSlot: { minWidth: 44, alignItems: 'flex-end' },
   skip: { ...type.bodyStrong, color: colors.onPrimaryMuted },
   progress: { flexDirection: 'row', gap: spacing.xs + 2, paddingHorizontal: spacing.lg, height: PROGRESS, paddingBottom: PROGRESS - 4 },
-  segment: { flex: 1, height: 4, borderRadius: radius.full, backgroundColor: colors.onPrimaryLine },
-  segmentOn: { backgroundColor: colors.brand },
+  segment: { flex: 1, height: 4, borderRadius: radius.full, backgroundColor: colors.onPrimaryLine, overflow: 'hidden' },
+  segmentFill: { height: '100%', borderRadius: radius.full, backgroundColor: colors.brand },
 
   // emblem centred in the hero
   hero: { alignItems: 'center', justifyContent: 'center' },

@@ -1,7 +1,8 @@
 import type { ComponentProps, ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { PressableScale } from './motion';
 import { colors, radius, spacing } from './theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -51,7 +52,7 @@ export function Button({ title, onPress, variant = 'primary', size = 'sm', icon,
   const z = sizes[size];
   const inactive = !!(disabled || loading);
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityState={{ disabled: inactive, busy: !!loading }}
@@ -82,7 +83,7 @@ export function Button({ title, onPress, variant = 'primary', size = 'sm', icon,
           {icon && iconRight && <Ionicons name={icon} size={z.icon} color={v.fg} style={{ marginLeft: spacing.xs + 2 }} />}
         </View>
       )}
-    </Pressable>
+    </PressableScale>
   );
 }
 
