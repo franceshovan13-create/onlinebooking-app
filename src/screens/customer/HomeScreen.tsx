@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import Animated from 'react-native-reanimated';
 import { digitsOnly, fmtDateTime, labelFromKey, peso } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Motorcycle } from '../../lib/types';
@@ -10,6 +11,7 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ListGroup, ListRow } from '../../ui/List';
+import { fadeScreen, PressableScale, riseIn } from '../../ui/motion';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { ServiceGauge } from '../../ui/ServiceGauge';
 import { Section } from '../../ui/Section';
@@ -89,9 +91,11 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
 
           {editingOdo ? (
             /* mounted only while open, so the input starts from the current reading */
-            <OdometerEditor bike={bike} ctx={ctx} onDone={() => setEditingOdo(false)} />
+            <Animated.View entering={riseIn}>
+              <OdometerEditor bike={bike} ctx={ctx} onDone={() => setEditingOdo(false)} />
+            </Animated.View>
           ) : (
-          <View style={s.readings}>
+          <Animated.View entering={fadeScreen} style={s.readings}>
             <Pressable
               onPress={() => setEditingOdo(true)}
               accessibilityRole="button"
@@ -111,7 +115,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
               <Text style={s.readingLabel}>Service at</Text>
               <Text style={s.readingValue}>{bike.next_service_km.toLocaleString()} km</Text>
             </View>
-          </View>
+          </Animated.View>
           )}
 
           {reminder && (
@@ -160,7 +164,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
         <Section title="Quick book">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.quickRow} style={s.quickScroll}>
             {quick.map((q) => (
-              <Pressable
+              <PressableScale
                 key={q.id}
                 onPress={() => go('book', { serviceId: q.id })}
                 accessibilityRole="button"
@@ -174,7 +178,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
                   {shortTitle(q.title)}
                 </Text>
                 <Text style={s.quickPrice}>{peso(q.price)}</Text>
-              </Pressable>
+              </PressableScale>
             ))}
           </ScrollView>
         </Section>
@@ -247,7 +251,7 @@ function OdometerEditor({ bike, ctx, onDone }: { bike: Motorcycle; ctx: AppCtx; 
 
 const s = StyleSheet.create({
   // dark hero card
-  bikeCard: { backgroundColor: colors.primary, borderRadius: radius.xl, borderCurve: 'continuous', padding: spacing.md + 2, marginBottom: spacing.lg },
+  bikeCard: { backgroundColor: colors.dark, borderRadius: radius.xl, borderCurve: 'continuous', padding: spacing.md + 2, marginBottom: spacing.lg },
   bikeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   model: { ...type.title, color: colors.onPrimary },
   plate: { ...type.caption, color: colors.onPrimaryMuted, fontWeight: '600', letterSpacing: 0.5, marginTop: 2 },
