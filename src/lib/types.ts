@@ -38,6 +38,11 @@ export type Booking = {
   mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
 };
 
+// An extra part or labour line on a job (on top of the booked service price).
+export type BookingItem = { id: string; booking_id: string; kind: 'part' | 'labour'; description: string; qty: number; unit_price: number; added_by: string | null; created_at: string };
+// A customer's rating of a completed booking (one per booking, cannot be edited).
+export type Review = { booking_id: string; customer_id: string; rating: number; comment: string; created_at: string };
+
 export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null };
 export type TakenSlot = { service_date: string; time_slot: string };
 export type Closure = { day: string; reason: string }; // a one-off closed day (holiday)
@@ -55,6 +60,8 @@ export type AppCtx = {
   services: Service[];
   takenSlots: TakenSlot[];
   closures: Closure[]; // upcoming closed days
+  items: BookingItem[]; // parts and labour on the bookings this user can see
+  reviews: Review[]; // ratings on the bookings this user can see
   activeBookings: Booking[];
   completedBookings: Booking[];
   closedBookings: Booking[]; // completed, cancelled and no-show

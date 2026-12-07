@@ -38,6 +38,7 @@ export const colors = {
   accentLine: '#A7F3D0', // border for highlighted items
   accentTrack: 'rgba(16,185,129,0.22)', // unfilled progress track on dark surfaces
   pressed: '#E3F5EC', // pressed rows, options and tiles
+  star: '#D97706', // filled rating stars (amber, 3:1 on white)
 
   // feedback
   danger: '#DC2626',

@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Chip } from '../../ui/Chip';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { Stars } from '../../ui/Stars';
 import { Section } from '../../ui/Section';
 import { colors, radius, spacing, type } from '../../ui/theme';
 import { WalkInSheet } from './WalkInSheet';
@@ -29,7 +30,7 @@ const pct = (n: number, of: number) => (of === 0 ? '0%' : `${Math.round((n / of)
 // no-shows and mechanics for the chosen period. Everything is worked out from
 // the bookings already loaded (staff can read all of them).
 export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
-  const { bookings, people, go } = ctx;
+  const { bookings, people, reviews, go } = ctx;
   const [period, setPeriod] = useState<Period>('week');
   const [walkIn, setWalkIn] = useState(false);
 
@@ -65,12 +66,20 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
   });
   const topServices = [...byService.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, TOP);
 
+  // Ratings given in the period
+  const bookingById = new Map(bookings.map((b) => [b.id, b]));
+  const rated = reviews.filter((r) => toDay(new Date(r.created_at)).key >= start);
+  const average = (list: { rating: number }[]) => (list.length ? list.reduce((sum, r) => sum + r.rating, 0) / list.length : 0);
+  const avgRating = average(rated);
+  const comments = rated.filter((r) => r.comment).slice(0, 3); // newest first
+
   const mechanics = people
     .filter((m) => m.role === 'mechanic')
     .map((m) => ({
       name: m.full_name || m.email,
       done: completed.filter((b) => b.assigned_mechanic_id === m.id).length,
       open: active.filter((b) => b.assigned_mechanic_id === m.id).length,
+      rating: average(rated.filter((r) => bookingById.get(r.booking_id)?.assigned_mechanic_id === m.id)),
     }))
     .sort((a, b) => b.done - a.done || b.open - a.open);
 
@@ -121,6 +130,42 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
         </Card>
       </Section>
 
+      <Section title="Customer ratings">
+        <Card>
+          {rated.length === 0 ? (
+            <Text style={s.note}>No ratings {p.text}. Customers can rate a job from their History once it is completed.</Text>
+          ) : (
+            <>
+              <View style={s.ratingTop}>
+                <Text style={s.ratingValue}>{avgRating.toFixed(1)}</Text>
+                <View style={{ gap: spacing.xs }}>
+                  <Stars value={avgRating} size={18} />
+                  <Text style={s.note}>
+                    {rated.length} rating{rated.length === 1 ? '' : 's'} {p.text}
+                  </Text>
+                </View>
+              </View>
+              {[5, 4, 3, 2, 1].map((n) => {
+                const count = rated.filter((r) => r.rating === n).length;
+                return <Bar key={n} label={`${n} star${n > 1 ? 's' : ''}`} value={count} max={rated.length} display={String(count)} />;
+              })}
+              {comments.map((r) => {
+                const b = bookingById.get(r.booking_id);
+                return (
+                  <View key={r.booking_id} style={s.comment}>
+                    <Stars value={r.rating} size={12} />
+                    <Text style={s.commentText}>“{r.comment}”</Text>
+                    <Text style={s.note}>
+                      {b?.profiles?.full_name ?? 'Customer'} · {b?.service_title ?? ''} · {b?.ticket ?? ''}
+                    </Text>
+                  </View>
+                );
+              })}
+            </>
+          )}
+        </Card>
+      </Section>
+
       <Section title="Most booked services">
         <Card>
           {topServices.length === 0 && <Text style={s.note}>No bookings {p.text}.</Text>}
@@ -135,7 +180,7 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
         <Card>
           {mechanics.length === 0 && <Text style={s.note}>No mechanics yet. Make an account a mechanic on the Customers tab.</Text>}
           {mechanics.map((m) => (
-            <Bar key={m.name} label={m.name} value={m.done} max={Math.max(...mechanics.map((x) => x.done), 1)} display={`${m.done} done · ${m.open} open`} />
+            <Bar key={m.name} label={m.name} value={m.done} max={Math.max(...mechanics.map((x) => x.done), 1)} display={`${m.done} done · ${m.open} open${m.rating ? ` · ★ ${m.rating.toFixed(1)}` : ''}`} />
           ))}
           {mechanics.length > 0 && <Text style={s.note}>Jobs completed {p.text}, and open jobs assigned now.</Text>}
         </Card>
@@ -208,4 +253,8 @@ const s = StyleSheet.create({
   track: { height: 8, borderRadius: radius.full, backgroundColor: colors.soft, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radius.full },
   note: { ...type.caption, marginTop: spacing.xs },
+  ratingTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md },
+  ratingValue: type.hero,
+  comment: { paddingTop: spacing.smd, marginTop: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, gap: spacing.xs },
+  commentText: type.body,
 });
