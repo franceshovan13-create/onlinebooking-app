@@ -4,7 +4,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-na
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
 import { TIME_SLOTS } from '../../lib/constants';
-import { digitsOnly, formatPhone, labelFromKey, peso, toDay } from '../../lib/format';
+import { digitsOnly, formatPhone, isWalkIn, labelFromKey, peso, toDay } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
@@ -17,6 +17,7 @@ import { StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
 import { colors, radius, spacing, type } from '../../ui/theme';
 import { RescheduleSheet } from '../shared/RescheduleSheet';
+import { WalkInSheet } from './WalkInSheet';
 
 type JobForm = { delay: string; odo: string; price: string; note: string | null; cancel: string };
 const EMPTY_FORM: JobForm = { delay: '', odo: '', price: '', note: null, cancel: '' };
@@ -34,6 +35,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [moving, setMoving] = useState<Booking | null>(null);
+  const [walkIn, setWalkIn] = useState(false);
 
   const mechanics = people.filter((p) => p.role === 'mechanic' || p.role === 'staff');
 
@@ -163,6 +165,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
       <ScreenHeader
         title={isMechanic ? 'My jobs' : 'Jobs'}
         subtitle={isMechanic ? 'Assigned to you, earliest first. Customers see your updates instantly.' : 'Open bookings, earliest first. Customers see changes instantly.'}
+        right={isStaff ? <Button title="Walk-in" icon="add" size="sm" onPress={() => setWalkIn(true)} /> : undefined}
       />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={f.chipScroll} contentContainerStyle={f.chips}>
@@ -195,7 +198,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
             <Text style={f.title}>{b.service_title}</Text>
 
             <View style={f.meta}>
-              <Meta icon="person-outline" text={b.profiles?.full_name ?? '-'} sub={b.profiles?.email} />
+              <Meta icon="person-outline" text={b.profiles?.full_name ?? '-'} sub={isWalkIn(b) ? 'Walk-in guest (no account)' : b.profiles?.email} />
               <Meta
                 icon="call-outline"
                 text={b.profiles?.phone ? formatPhone(b.profiles.phone) : 'No mobile number'}
@@ -205,7 +208,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
               <Meta
                 icon="bicycle-outline"
                 text={`${b.motorcycles?.model ?? '-'} · ${b.motorcycles?.plate ?? ''}`}
-                sub={`${b.motorcycles?.odometer.toLocaleString() ?? 0} km`}
+                sub={isWalkIn(b) ? undefined : `${b.motorcycles?.odometer.toLocaleString() ?? 0} km`}
               />
               <Meta icon="pricetag-outline" text={`Est. ${peso(b.price)}`} sub={b.ticket} />
             </View>
@@ -303,7 +306,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                 <View style={f.twoCol}>
                   <TextField
                     label="Final odometer (km)"
-                    placeholder={`Now ${b.motorcycles?.odometer ?? 0}`}
+                    placeholder={isWalkIn(b) ? 'e.g. 12500' : `Now ${b.motorcycles?.odometer ?? 0}`}
                     value={form.odo}
                     onChangeText={(t) => setField(b.id, 'odo', digitsOnly(t).slice(0, 7))}
                     keyboardType="numeric"
@@ -349,6 +352,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
       })}
 
       {moving && <RescheduleSheet booking={moving} ctx={ctx} onClose={() => setMoving(null)} />}
+      {walkIn && <WalkInSheet ctx={ctx} onClose={() => setWalkIn(false)} />}
     </View>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { fmtDateTime, formatPhone, labelFromKey, peso } from '../../lib/format';
+import { fmtDateTime, formatPhone, isWalkIn, labelFromKey, peso } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking, Notice } from '../../lib/types';
 import { Card } from '../../ui/Card';
@@ -87,7 +87,7 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
               {isWorker && (
                 <Block title="Customer">
                   <InfoRow label="Name" value={b.profiles?.full_name ?? '-'} />
-                  <InfoRow label="Email" value={b.profiles?.email ?? '-'} />
+                  <InfoRow label="Email" value={b.profiles?.email || (isWalkIn(b) ? 'Walk-in guest (no account)' : '-')} />
                   <InfoRow label="Mobile" value={b.profiles?.phone ? formatPhone(b.profiles.phone) : '-'} />
                   <InfoRow label="Address" value={b.profiles?.address || '-'} />
                   {b.mechanic && <InfoRow label="Mechanic" value={b.mechanic.full_name} />}

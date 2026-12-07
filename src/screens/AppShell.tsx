@@ -18,6 +18,7 @@ import { HomeScreen } from './customer/HomeScreen';
 import { StatusScreen } from './customer/StatusScreen';
 import { HistoryScreen } from './shared/HistoryScreen';
 import { JobsScreen } from './staff/JobsScreen';
+import { OverviewScreen } from './staff/OverviewScreen';
 import { CustomersScreen } from './staff/CustomersScreen';
 import { ServicesScreen } from './staff/ServicesScreen';
 
@@ -30,7 +31,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const isWorker = isStaff || isMechanic; // sees the Jobs board instead of customer screens
   const isCustomer = !isWorker;
 
-  const [screen, setScreen] = useState<Screen>(isWorker ? 'jobs' : 'home');
+  const [screen, setScreen] = useState<Screen>(isStaff ? 'overview' : isMechanic ? 'jobs' : 'home');
   const [showProfile, setShowProfile] = useState(false);
   const [showNotices, setShowNotices] = useState(false);
   // Ids that were unread when the bell was opened; they stay tinted while the
@@ -52,7 +53,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     const next = viewAs === 'staff' ? 'customer' : 'staff';
     setViewAs(next);
     setFlash(null);
-    setScreen(next === 'staff' ? 'jobs' : 'home');
+    setScreen(next === 'staff' ? 'overview' : 'home');
   };
   const openBell = async () => {
     const unreadIds = notices.filter((n) => !n.read_at).map((n) => n.id);
@@ -99,6 +100,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
   const tabs: Tab[] = isStaff
     ? [
+        { key: 'overview', label: 'Overview', icon: 'stats-chart', iconOff: 'stats-chart-outline' },
         { key: 'jobs', label: 'Jobs', icon: 'clipboard', iconOff: 'clipboard-outline' },
         { key: 'customers', label: 'Customers', icon: 'people', iconOff: 'people-outline' },
         { key: 'history', label: 'History', icon: 'receipt', iconOff: 'receipt-outline' },
@@ -146,6 +148,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
                 {screen === 'track' && isCustomer && <StatusScreen ctx={ctx} />}
                 {screen === 'garage' && isCustomer && <GarageScreen ctx={ctx} />}
                 {screen === 'history' && <HistoryScreen ctx={ctx} />}
+                {screen === 'overview' && isStaff && <OverviewScreen ctx={ctx} />}
                 {screen === 'jobs' && isWorker && <JobsScreen ctx={ctx} />}
                 {screen === 'customers' && isStaff && <CustomersScreen ctx={ctx} />}
                 {screen === 'services' && isStaff && <ServicesScreen ctx={ctx} />}

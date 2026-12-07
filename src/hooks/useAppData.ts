@@ -22,6 +22,17 @@ const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [
 const BOOKING_SELECT =
   '*, motorcycles(model, plate, odometer), profiles:profiles!bookings_customer_id_fkey(full_name, email, phone, address), mechanic:profiles!bookings_assigned_mechanic_id_fkey(full_name)';
 
+// Guest walk-ins have no profile or motorcycle row. Give them the same shape
+// from the details typed in at the front desk, so every screen can show them.
+const withWalkIn = (b: Booking): Booking =>
+  b.customer_id
+    ? b
+    : {
+        ...b,
+        profiles: { full_name: b.walk_in_name, email: '', phone: b.walk_in_phone, address: '' },
+        motorcycles: { model: b.walk_in_bike, plate: b.walk_in_plate, odometer: 0 },
+      };
+
 // Fetches everything in one go. Row Level Security in the database decides
 // what each user is allowed to see.
 async function fetchAll(me: Profile): Promise<FetchResult> {
@@ -39,7 +50,7 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
   ]);
   const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error;
   return {
-    allBookings: (b.data as unknown as Booking[] | null) ?? null,
+    allBookings: (b.data as unknown as Booking[] | null)?.map(withWalkIn) ?? null,
     allBikes: (m.data as Motorcycle[] | null) ?? null,
     notices: (n.data as Notice[] | null) ?? null,
     services: (s.data as Service[] | null) ?? null,
