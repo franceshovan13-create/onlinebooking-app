@@ -96,6 +96,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     sync,
     say,
     go,
+    openNotices: openBell,
     bookServiceId,
   };
 

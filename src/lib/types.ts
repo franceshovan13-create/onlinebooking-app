@@ -77,5 +77,6 @@ export type AppCtx = {
   sync: () => Promise<void>;
   say: (type: 'error' | 'ok', text: string) => void;
   go: (screen: Screen, opts?: { serviceId?: string }) => void;
+  openNotices: () => void; // opens the notifications panel (same as the bell)
   bookServiceId: string | null; // service picked from Home's quick book, preselected in BookScreen
 };

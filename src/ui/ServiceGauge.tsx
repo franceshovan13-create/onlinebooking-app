@@ -4,8 +4,9 @@ import { SERVICE_INTERVAL_KM } from '../lib/constants';
 import type { Motorcycle } from '../lib/types';
 import { colors, spacing, type } from './theme';
 
-// Speedometer-style dial for the dark Home card: the arc fills as the bike
-// gets closer to its next service. Turns amber when service is due.
+// Speedometer-style dial for the dark Home card. Like a fuel gauge, the green
+// arc shows the distance left before the next service: full just after a
+// service, shrinking as the bike is ridden. Turns amber when service is due.
 
 const SIZE = 232;
 const STROKE = 12;
@@ -29,9 +30,11 @@ const arc = (sweep: number) => {
 
 export function ServiceGauge({ bike }: { bike: Motorcycle }) {
   const kmLeft = bike.next_service_km - bike.odometer;
-  const ridden = Math.min(1, Math.max(0, 1 - kmLeft / SERVICE_INTERVAL_KM));
+  const left = Math.min(1, Math.max(0, kmLeft / SERVICE_INTERVAL_KM));
   const due = kmLeft <= 500;
   const fill = due ? colors.onPrimaryWarn : colors.accent;
+  // keep a visible sliver while any distance is left; round caps need a few degrees
+  const sweep = left > 0 ? Math.max(SWEEP * left, 4) : 0;
 
   return (
     <View
@@ -48,7 +51,7 @@ export function ServiceGauge({ bike }: { bike: Motorcycle }) {
           return <Line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={major ? colors.onPrimaryMuted : colors.onPrimaryLine} strokeWidth={2} strokeLinecap="round" />;
         })}
         <Path d={arc(SWEEP)} stroke={due ? colors.onPrimaryLine : colors.accentTrack} strokeWidth={STROKE} strokeLinecap="round" fill="none" />
-        {ridden > 0 && <Path d={arc(SWEEP * ridden)} stroke={fill} strokeWidth={STROKE} strokeLinecap="round" fill="none" />}
+        {sweep > 0 && <Path d={arc(sweep)} stroke={fill} strokeWidth={STROKE} strokeLinecap="round" fill="none" />}
       </Svg>
 
       <View style={s.center} pointerEvents="none">

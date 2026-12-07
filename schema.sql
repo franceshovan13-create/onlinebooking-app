@@ -766,8 +766,8 @@ create trigger bookings_after
   for each row execute function public.after_booking_change();
 
 
--- BEFORE UPDATE on motorcycles: owners may fix model/plate, only staff may
--- correct readings, nobody changes the owner.
+-- BEFORE UPDATE on motorcycles: owners may fix model/plate and raise (never
+-- lower) the odometer; only staff change next_service_km; nobody changes the owner.
 create or replace function public.guard_motorcycle_update()
 returns trigger
 language plpgsql
@@ -781,9 +781,15 @@ begin
   if new.owner_id is distinct from old.owner_id then
     raise exception 'The owner of a motorcycle cannot be changed';
   end if;
-  if not public.is_staff()
-     and (new.odometer is distinct from old.odometer or new.next_service_km is distinct from old.next_service_km) then
-    raise exception 'Only the shop can change the odometer';
+  if not public.is_staff() then
+    if new.next_service_km is distinct from old.next_service_km then
+      raise exception 'Only the shop can change the next service reading';
+    end if;
+    if new.odometer is distinct from old.odometer
+       and (new.odometer is null or new.odometer < old.odometer or new.odometer > 9999999) then
+      raise exception 'The odometer can only go up'
+        using errcode = '22023';
+    end if;
   end if;
   return new;
 end;
