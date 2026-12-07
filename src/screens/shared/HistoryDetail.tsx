@@ -103,7 +103,7 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
               <Block title="Schedule">
                 <InfoRow label="Appointment" value={`${labelFromKey(b.service_date)}, ${b.time_slot}`} />
                 <InfoRow label="Booked on" value={fmtDateTime(b.created_at)} />
-                <InfoRow label={completed ? 'Completed on' : 'Cancelled on'} value={fmtDateTime(b.updated_at)} />
+                <InfoRow label={completed ? 'Completed on' : b.status === 'No-show' ? 'Marked as no-show' : 'Cancelled on'} value={fmtDateTime(b.updated_at)} />
               </Block>
 
               <Block title="Price">

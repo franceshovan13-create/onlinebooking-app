@@ -131,7 +131,7 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
               onPress={() => setOpenId(open ? null : p.id)}
               accessibilityRole="button"
               accessibilityState={{ expanded: open }}
-              style={({ pressed }) => [c.personRow, pressed && { backgroundColor: colors.soft }]}
+              style={({ pressed }) => [c.personRow, pressed && { backgroundColor: colors.pressed }]}
             >
               <Avatar name={p.full_name} size={40} />
               <View style={{ flex: 1 }}>

@@ -4,19 +4,21 @@ import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
 import { fmtDateTime, getSteps, labelFromKey } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
-import type { AppCtx } from '../../lib/types';
+import type { AppCtx, Booking } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
-import { Button } from '../../ui/Button';
+import { Button, ButtonRow } from '../../ui/Button';
 import { Card, Divider } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { colors, radius, spacing, type } from '../../ui/theme';
+import { RescheduleSheet } from '../shared/RescheduleSheet';
 
 // Customer tab: Status (live repair progress)
 export function StatusScreen({ ctx }: { ctx: AppCtx }) {
   const { activeBookings, bikes, notices, say, sync, go } = ctx;
   const [working, setWorking] = useState(false);
+  const [moving, setMoving] = useState<Booking | null>(null);
 
   const cancelBooking = async (id: string, ticket: string) => {
     if (working) return;
@@ -83,19 +85,17 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
               </Text>
 
               {b.status === 'Pending' && (
-                <Button
-                  title="Cancel booking"
-                  variant="dangerOutline"
-                  block
-                  loading={working}
-                  onPress={() => cancelBooking(b.id, b.ticket)}
-                  style={{ marginTop: spacing.md }}
-                />
+                <ButtonRow style={{ marginTop: spacing.md }}>
+                  <Button title="Reschedule" variant="outline" icon="calendar-outline" disabled={working} onPress={() => setMoving(b)} />
+                  <Button title="Cancel booking" variant="dangerOutline" loading={working} onPress={() => cancelBooking(b.id, b.ticket)} />
+                </ButtonRow>
               )}
             </Card>
           );
         })
       )}
+
+      {moving && <RescheduleSheet booking={moving} ctx={ctx} onClose={() => setMoving(null)} />}
     </View>
   );
 }

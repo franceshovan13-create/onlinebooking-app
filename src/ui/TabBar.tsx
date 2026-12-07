@@ -6,7 +6,7 @@ import type { Screen } from '../lib/types';
 import { colors, radius, spacing } from './theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
-// `primary` marks the flow's main action (Book): its icon sits in a filled dark square (mint when active).
+// `primary` marks the flow's main action (Book): its icon sits in a filled dark square (emerald when active).
 export type Tab = { key: Screen; label: string; icon: IconName; iconOff: IconName; primary?: boolean };
 
 type Props = {
@@ -36,7 +36,7 @@ export function TabBar({ tabs, active, onSelect }: Props) {
                 <Ionicons name={t.icon} size={22} color={on ? colors.onAccent : colors.onPrimary} />
               </View>
             ) : (
-              <Ionicons name={on ? t.icon : t.iconOff} size={22} color={on ? colors.primary : colors.hint} />
+              <Ionicons name={on ? t.icon : t.iconOff} size={22} color={on ? colors.accentInk : colors.hint} />
             )}
             <Text style={[s.label, on && s.labelOn]}>{t.label}</Text>
           </Pressable>
@@ -57,7 +57,7 @@ const s = StyleSheet.create({
   },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', minHeight: 50 },
   label: { fontSize: 11, fontWeight: '500', color: colors.hint, marginTop: 3 },
-  labelOn: { color: colors.primary, fontWeight: '600' },
+  labelOn: { color: colors.accentInk, fontWeight: '600' },
   primaryIcon: { width: 32, height: 26, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   primaryIconOn: { backgroundColor: colors.accent },
 });

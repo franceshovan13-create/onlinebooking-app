@@ -16,6 +16,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
 import { colors, radius, spacing, type } from '../../ui/theme';
+import { RescheduleSheet } from '../shared/RescheduleSheet';
 
 type JobForm = { delay: string; odo: string; price: string; note: string | null; cancel: string };
 const EMPTY_FORM: JobForm = { delay: '', odo: '', price: '', note: null, cancel: '' };
@@ -32,12 +33,15 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [moving, setMoving] = useState<Booking | null>(null);
 
   const mechanics = people.filter((p) => p.role === 'mechanic' || p.role === 'staff');
 
   const todayKey = toDay(new Date()).key;
   // Overdue = still Pending after its booked day (likely a no-show).
   const isOverdue = (b: Booking) => b.status === 'Pending' && b.service_date < todayKey;
+  // A no-show can be recorded from the booked day on.
+  const canNoShow = (b: Booking) => b.status === 'Pending' && b.service_date <= todayKey;
   const matches = (b: Booking, f: Filter) =>
     f === 'all' ||
     (f === 'today' && (b.service_date === todayKey || (b.service_date < todayKey && b.status !== 'Pending'))) ||
@@ -118,6 +122,18 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
     }
   };
 
+  const markNoShow = async (b: Booking) => {
+    const sure = await confirmAction(
+      'Mark as no-show?',
+      `${b.profiles?.full_name ?? 'The customer'} did not come in for ${b.ticket} (${labelFromKey(b.service_date)}, ${b.time_slot}). The booking is closed and the customer is told. This cannot be undone.`,
+      'Mark no-show',
+      true
+    );
+    if (!sure) return;
+    const ok = await update(b.id, { status: 'No-show' });
+    if (ok) say('ok', `${b.ticket} marked as no-show.`);
+  };
+
   const markCompleted = async (b: Booking) => {
     const f = getForm(b.id);
     if (!f.odo) return say('error', 'Enter the final odometer reading.');
@@ -194,7 +210,14 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
               <Meta icon="pricetag-outline" text={`Est. ${peso(b.price)}`} sub={b.ticket} />
             </View>
 
-            {isOverdue(b) && <Banner type="error" title="Overdue" text={`Booked for ${labelFromKey(b.service_date)} but not started.`} style={f.banner} />}
+            {isOverdue(b) && (
+              <Banner
+                type="error"
+                title="Overdue"
+                text={`Booked for ${labelFromKey(b.service_date)} but not started.${isStaff ? ' Start work, reschedule or mark it as a no-show.' : ''}`}
+                style={f.banner}
+              />
+            )}
             {b.status === 'Delayed' && <Banner type="warning" title="Delayed" text={b.delay_reason} style={f.banner} />}
             {!!b.notes && <Banner type="info" title="Customer notes" text={b.notes} style={f.banner} />}
 
@@ -220,7 +243,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                   return (
                     <Pressable
                       key={m.id}
-                      style={({ pressed }) => [f.pickItem, i > 0 && f.pickDivider, pressed && { backgroundColor: colors.soft }]}
+                      style={({ pressed }) => [f.pickItem, i > 0 && f.pickDivider, pressed && { backgroundColor: colors.pressed }]}
                       onPress={() => assign(b, m.id)}
                       disabled={working}
                       accessibilityRole="button"
@@ -300,23 +323,17 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
             )}
 
             {isStaff && cancellingId !== b.id && (
-              <Pressable
-                onPress={() => {
-                  setCancellingId(b.id);
-                  if (isOverdue(b) && !form.cancel) setField(b.id, 'cancel', 'No-show');
-                }}
-                style={f.cancelLink}
-                hitSlop={8}
-                accessibilityRole="button"
-              >
-                <Text style={[f.link, { color: colors.dangerInk }]}>{isOverdue(b) ? 'Mark as no-show' : 'Cancel booking'}</Text>
-              </Pressable>
+              <View style={f.actionLinks}>
+                {b.status === 'Pending' && <ActionLink label="Reschedule" onPress={() => setMoving(b)} disabled={working} />}
+                {canNoShow(b) && <ActionLink label="Mark as no-show" danger onPress={() => markNoShow(b)} disabled={working} />}
+                <ActionLink label="Cancel booking" danger onPress={() => setCancellingId(b.id)} disabled={working} />
+              </View>
             )}
             {isStaff && cancellingId === b.id && (
               <Card tone="danger">
                 <TextField
                   label="Reason (sent to the customer)"
-                  placeholder="e.g. No-show, shop closed, customer request"
+                  placeholder="e.g. Shop closed, customer request"
                   value={form.cancel}
                   onChangeText={(t) => setField(b.id, 'cancel', t)}
                   maxLength={200}
@@ -330,7 +347,17 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
           </Card>
         );
       })}
+
+      {moving && <RescheduleSheet booking={moving} ctx={ctx} onClose={() => setMoving(null)} />}
     </View>
+  );
+}
+
+function ActionLink({ label, onPress, danger, disabled }: { label: string; onPress: () => void; danger?: boolean; disabled?: boolean }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} hitSlop={8} accessibilityRole="button">
+      <Text style={[f.link, danger && { color: colors.dangerInk }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -393,5 +420,5 @@ const f = StyleSheet.create({
   panelTitle: type.label,
   panelHint: type.caption,
   twoCol: { flexDirection: 'row', gap: spacing.smd },
-  cancelLink: { marginTop: spacing.md, alignSelf: 'flex-start' },
+  actionLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.mdl, rowGap: spacing.sm, marginTop: spacing.md },
 });

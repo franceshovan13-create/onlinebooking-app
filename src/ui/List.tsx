@@ -13,7 +13,10 @@ export function ListGroup({ children, style }: { children: ReactNode; style?: St
   return (
     <View style={[s.group, style]}>
       {rows.map((row, i) => (
-        <View key={row.key ?? i} style={i > 0 && s.divider}>
+        // The hairline is its own element so its inset never shifts the row:
+        // every row keeps the full card width and the same padding.
+        <View key={row.key ?? i}>
+          {i > 0 && <View style={s.divider} />}
           {row}
         </View>
       ))}
@@ -32,16 +35,17 @@ type RowProps = {
   right?: ReactNode; // custom right side (badge, checkmark); replaces `value`
   onPress?: () => void;
   chevron?: boolean; // defaults to true when the row is pressable
+  highlight?: boolean; // tinted background, e.g. an unread notification
   accessibilityLabel?: string;
 };
 
 // One row inside a ListGroup.
-export function ListRow({ title, subtitle, meta, value, valueStrong, icon, iconColor = colors.primary, right, onPress, chevron, accessibilityLabel }: RowProps) {
+export function ListRow({ title, subtitle, meta, value, valueStrong, icon, iconColor = colors.accentInk, right, onPress, chevron, highlight, accessibilityLabel }: RowProps) {
   const showChevron = chevron ?? !!onPress;
   const content = (
     <>
       {icon && (
-        <View style={s.iconBox}>
+        <View style={[s.iconBox, highlight && s.iconBoxOnTint]}>
           <Ionicons name={icon} size={18} color={iconColor} />
         </View>
       )}
@@ -55,9 +59,9 @@ export function ListRow({ title, subtitle, meta, value, valueStrong, icon, iconC
     </>
   );
 
-  if (!onPress) return <View style={s.row}>{content}</View>;
+  if (!onPress) return <View style={[s.row, highlight && s.highlight]}>{content}</View>;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} style={({ pressed }) => [s.row, pressed && s.pressed]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} style={({ pressed }) => [s.row, highlight && s.highlight, pressed && s.pressed]}>
       {content}
     </Pressable>
   );
@@ -75,10 +79,12 @@ export function InfoRow({ label, value, strong }: { label: string; value: string
 
 const s = StyleSheet.create({
   group: { backgroundColor: colors.card, borderRadius: radius.lg, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.line, overflow: 'hidden', marginBottom: spacing.smd },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, marginLeft: spacing.md },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginLeft: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.smd, paddingHorizontal: spacing.md, minHeight: 52 },
-  pressed: { backgroundColor: colors.soft },
+  pressed: { backgroundColor: colors.pressed },
+  highlight: { backgroundColor: colors.accentSoft },
   iconBox: { width: 34, height: 34, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: spacing.smd },
+  iconBoxOnTint: { backgroundColor: colors.card }, // keeps the icon box visible on the tint
   body: { flex: 1, marginRight: spacing.sm },
   title: { ...type.bodyStrong, fontSize: 14 },
   subtitle: { ...type.subhead, fontSize: 13, lineHeight: 18, marginTop: 1 },
