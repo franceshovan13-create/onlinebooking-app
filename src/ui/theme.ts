@@ -37,6 +37,14 @@ export const colors = {
   accentSoft: '#ECFDF5', // tinted fill for highlighted items
   accentLine: '#A7F3D0', // border for highlighted items
   accentTrack: 'rgba(16,185,129,0.22)', // unfilled progress track on dark surfaces
+  brand: '#16A34A', // MotoCare green: onboarding and sign-in buttons, active dots, input focus border (white text on it)
+  brandPressed: '#15803D', // brand buttons while pressed; green icons on brandSoft
+  brandSoft: '#DCFCE7', // soft green container behind onboarding icons
+  brandLine: '#BBF7D0', // border around brandSoft containers
+  onBrand: '#FFFFFF', // text/icons on the brand fill
+  hero: '#0F1A14', // dark forest hero behind the onboarding slides
+  glass: 'rgba(22, 163, 74, 0.16)', // translucent emerald disc on the dark hero
+  glassLine: '#22C55E', // bright green ring and icon on the dark hero
   selected: '#16A34A', // green fill behind a picked time slot or drop-off window (white bold text on it)
   onSelected: '#FFFFFF', // text/icons on the selected fill
   pressed: '#E3F5EC', // pressed rows, options and tiles
@@ -89,6 +97,8 @@ export const radius = {
   md: 10, // inputs, buttons, list rows
   lg: 16, // cards and panels
   xl: 20, // large media
+  xxl: 24, // sheet-like cards (login form card overlapping the hero)
+  sheet: 32, // top corners of the onboarding bottom sheet
   full: 999, // pills, chips, round buttons
 } as const;
 
@@ -111,6 +121,7 @@ export const type = {
 export const shadows = {
   card: '0 1px 2px rgba(15, 23, 42, 0.04)', // resting cards (with a border)
   raised: '0 4px 12px rgba(15, 23, 42, 0.08)', // floating elements
+  focus: '0 0 0 3px rgba(22, 163, 74, 0.15)', // soft green ring around a focused input
 } as const;
 
 export const motion = {

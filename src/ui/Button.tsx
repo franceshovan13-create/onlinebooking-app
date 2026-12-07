@@ -6,8 +6,12 @@ import { colors, radius, spacing } from './theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
+// pressedBg: a darker fill while pressed (variants without one dim instead)
+type Variant = { bg: string; fg: string; border: string; pressedBg?: string; borderless?: boolean };
+
 const variants = {
   primary: { bg: colors.primary, fg: colors.onPrimary, border: colors.primary },
+  brand: { bg: colors.brand, fg: colors.onBrand, border: colors.brand, pressedBg: colors.brandPressed, borderless: true }, // onboarding and sign-in calls to action
   accent: { bg: colors.accent, fg: colors.onAccent, border: colors.accent }, // the one key action of a flow (confirm booking)
   secondary: { bg: colors.primaryMuted, fg: colors.onPrimary, border: colors.primaryMuted },
   soft: { bg: colors.soft, fg: colors.ink, border: colors.soft },
@@ -16,7 +20,7 @@ const variants = {
   warning: { bg: colors.warning, fg: colors.onPrimary, border: colors.warning },
   danger: { bg: colors.danger, fg: colors.onPrimary, border: colors.danger },
   dangerOutline: { bg: colors.card, fg: colors.dangerInk, border: colors.dangerLine },
-} as const;
+} satisfies Record<string, Variant>;
 
 const sizes = {
   sm: { height: 36, paddingHorizontal: spacing.smd + 2, fontSize: 14, icon: 16 },
@@ -43,7 +47,7 @@ type Props = {
 // The app's one button. sm = inline action inside a card, md = main action of a form,
 // lg = the big button at the bottom of full-page screens (login, welcome, booking).
 export function Button({ title, onPress, variant = 'primary', size = 'sm', icon, iconRight, loading, disabled, block, style, accessibilityLabel }: Props) {
-  const v = variants[variant];
+  const v: Variant = variants[variant];
   const z = sizes[size];
   const inactive = !!(disabled || loading);
   return (
@@ -56,12 +60,13 @@ export function Button({ title, onPress, variant = 'primary', size = 'sm', icon,
       style={({ pressed }) => [
         s.base,
         {
-          backgroundColor: v.bg,
-          borderColor: v.border,
+          backgroundColor: pressed && v.pressedBg ? v.pressedBg : v.bg,
+          borderColor: pressed && v.pressedBg ? v.pressedBg : v.border,
+          borderWidth: v.borderless ? 0 : 1,
           height: z.height,
           paddingHorizontal: z.paddingHorizontal,
           alignSelf: block ? 'stretch' : 'flex-start',
-          opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+          opacity: disabled ? 0.4 : pressed && !v.pressedBg ? 0.8 : 1,
         },
         style, // callers may adjust layout (margins, flex), merged last
       ]}
@@ -87,7 +92,8 @@ export function ButtonRow({ children, style }: { children: ReactNode; style?: St
 }
 
 const s = StyleSheet.create({
-  base: { borderRadius: radius.md, borderCurve: 'continuous', borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  // outlineStyle: no browser focus ring on web (it drew a coloured outline around the button after a tap)
+  base: { borderRadius: radius.md, borderCurve: 'continuous', borderWidth: 1, alignItems: 'center', justifyContent: 'center', ...({ outlineStyle: 'none' } as object) },
   row: { flexDirection: 'row', alignItems: 'center' },
   text: { fontWeight: '600' },
   buttonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.smd },
