@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
-import { TIME_SLOTS } from '../../lib/constants';
+import { ALL_SLOTS } from '../../lib/constants';
 import { digitsOnly, formatPhone, isWalkIn, labelFromKey, peso, toDay } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking } from '../../lib/types';
@@ -61,7 +61,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
     ...(isStaff ? [{ key: 'unassigned' as const, label: 'Unassigned' }] : []),
   ];
 
-  const sortKey = (b: Booking) => `${b.service_date}-${String(TIME_SLOTS.indexOf(b.time_slot)).padStart(2, '0')}`;
+  const sortKey = (b: Booking) => `${b.service_date}-${String(ALL_SLOTS.indexOf(b.time_slot)).padStart(2, '0')}`;
   const jobsSorted = [...activeBookings].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
   const jobsInOrder = jobsSorted.filter((b) => matches(b, filter));
 

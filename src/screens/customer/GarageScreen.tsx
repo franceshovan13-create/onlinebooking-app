@@ -95,7 +95,7 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
               autoCapitalize="characters"
               maxLength={15}
             />
-            <Text style={g.helper}>The odometer is updated by the shop after each service.</Text>
+            <Text style={g.helper}>Update the odometer from the Home screen. The shop also records it after each service.</Text>
             <ButtonRow style={{ marginTop: 0 }}>
               <Button title="Save" disabled={working} onPress={saveEdit} />
               <Button title="Cancel" variant="outline" onPress={() => setEditing(null)} />
