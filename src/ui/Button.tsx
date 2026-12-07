@@ -10,7 +10,7 @@ type IconName = ComponentProps<typeof Ionicons>['name'];
 type Variant = { bg: string; fg: string; border: string; pressedBg?: string; borderless?: boolean };
 
 const variants = {
-  primary: { bg: colors.primary, fg: colors.onPrimary, border: colors.primary },
+  primary: { bg: colors.primary, fg: colors.onPrimary, border: colors.primary, pressedBg: colors.primaryPressed },
   brand: { bg: colors.brand, fg: colors.onBrand, border: colors.brand, pressedBg: colors.brandPressed, borderless: true }, // onboarding and sign-in calls to action
   accent: { bg: colors.accent, fg: colors.onAccent, border: colors.accent }, // the one key action of a flow (confirm booking)
   secondary: { bg: colors.primaryMuted, fg: colors.onPrimary, border: colors.primaryMuted },

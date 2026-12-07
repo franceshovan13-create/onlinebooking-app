@@ -247,7 +247,7 @@ function OdometerEditor({ bike, ctx, onDone }: { bike: Motorcycle; ctx: AppCtx; 
 
 const s = StyleSheet.create({
   // dark hero card
-  bikeCard: { backgroundColor: colors.primary, borderRadius: radius.xl, borderCurve: 'continuous', padding: spacing.md + 2, marginBottom: spacing.lg },
+  bikeCard: { backgroundColor: colors.dark, borderRadius: radius.xl, borderCurve: 'continuous', padding: spacing.md + 2, marginBottom: spacing.lg },
   bikeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   model: { ...type.title, color: colors.onPrimary },
   plate: { ...type.caption, color: colors.onPrimaryMuted, fontWeight: '600', letterSpacing: 0.5, marginTop: 2 },

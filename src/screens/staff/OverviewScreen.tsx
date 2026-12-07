@@ -243,7 +243,7 @@ const s = StyleSheet.create({
   todayLabel: type.subhead,
   todayValue: type.headline,
   chips: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
-  hero: { backgroundColor: colors.primary, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.mdl, marginBottom: spacing.lg },
+  hero: { backgroundColor: colors.dark, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.mdl, marginBottom: spacing.lg },
   heroLabel: { ...type.caption, color: colors.onPrimaryMuted },
   heroValue: { ...type.hero, color: colors.onPrimary, marginTop: spacing.xs },
   heroRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.onPrimaryLine },

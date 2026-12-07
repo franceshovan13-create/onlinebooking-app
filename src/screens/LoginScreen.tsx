@@ -311,7 +311,7 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { flexGrow: 1 },
   // content sits at the bottom of the hero, just above the overlapping card
-  hero: { backgroundColor: colors.primary, paddingHorizontal: spacing.lg, paddingBottom: spacing.xl + spacing.lg, justifyContent: 'flex-end' },
+  hero: { backgroundColor: colors.dark, paddingHorizontal: spacing.lg, paddingBottom: spacing.xl + spacing.lg, justifyContent: 'flex-end' },
   heroInner: { maxWidth: 440, width: '100%', alignSelf: 'center' },
   topRow: { height: 56, justifyContent: 'center', marginBottom: spacing.md },
   logoTile: { width: 56, height: 56, borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
