@@ -1,0 +1,65 @@
+export type Status = 'Pending' | 'In Progress' | 'Delayed' | 'Completed' | 'Cancelled' | 'No-show';
+export type Role = 'customer' | 'staff' | 'mechanic';
+export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'overview' | 'jobs' | 'services' | 'customers';
+
+export type Profile = { id: string; email: string; full_name: string; role: Role; phone: string; address: string };
+export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number };
+export type Service = { id: string; title: string; price: number; active: boolean };
+export type Day = { key: string; month: string; num: number; weekday: string };
+
+export type Booking = {
+  id: string;
+  ticket: string;
+  customer_id: string | null; // null for a guest walk-in (no account)
+  motorcycle_id: string | null; // null for a guest walk-in
+  service_title: string;
+  price: number;
+  service_date: string;
+  time_slot: string;
+  notes: string;
+  status: Status;
+  delay_reason: string;
+  mechanic_notes: string;
+  final_price: number | null;
+  final_odometer: number | null;
+  assigned_mechanic_id: string | null;
+  cancel_reason: string;
+  walk_in_name: string; // guest walk-in details ('' for registered customers)
+  walk_in_phone: string;
+  walk_in_bike: string;
+  walk_in_plate: string;
+  booked_by: string | null; // who created the booking (the customer, or staff for walk-ins)
+  reminded_at: string | null;
+  created_at: string;
+  updated_at: string;
+  // For guest walk-ins useAppData fills these two from the walk_in_* columns (odometer 0, no email).
+  motorcycles: { model: string; plate: string; odometer: number } | null;
+  profiles: { full_name: string; email: string; phone: string; address: string } | null; // the customer
+  mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
+};
+
+export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null };
+export type TakenSlot = { service_date: string; time_slot: string };
+export type Closure = { day: string; reason: string }; // a one-off closed day (holiday)
+export type Flash = { type: 'error' | 'ok'; text: string };
+
+// Everything a screen needs, passed down from AppShell as one prop.
+export type AppCtx = {
+  profile: Profile;
+  isStaff: boolean; // front desk / admin
+  isMechanic: boolean;
+  people: Profile[]; // every account (staff only; empty for others)
+  bookings: Booking[];
+  bikes: Motorcycle[];
+  notices: Notice[];
+  services: Service[];
+  takenSlots: TakenSlot[];
+  closures: Closure[]; // upcoming closed days
+  activeBookings: Booking[];
+  completedBookings: Booking[];
+  closedBookings: Booking[]; // completed, cancelled and no-show
+  sync: () => Promise<void>;
+  say: (type: 'error' | 'ok', text: string) => void;
+  go: (screen: Screen, opts?: { serviceId?: string }) => void;
+  bookServiceId: string | null; // service picked from Home's quick book, preselected in BookScreen
+};

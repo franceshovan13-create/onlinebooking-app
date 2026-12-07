@@ -1,0 +1,24 @@
+import { StyleSheet, Text, View } from 'react-native';
+import type { Status } from '../lib/types';
+import { radius, spacing, statusColors } from './theme';
+
+// Booking status pill: coloured dot + label on a light tint of the same colour.
+export function StatusBadge({ status }: { status: Status }) {
+  return <Badge label={status} color={statusColors[status]} />;
+}
+
+// Generic version for other labels (e.g. "Active" / "Hidden" on services).
+export function Badge({ label, color }: { label: string; color: string }) {
+  return (
+    <View style={[s.badge, { backgroundColor: color + '14' }]}>
+      <View style={[s.dot, { backgroundColor: color }]} />
+      <Text style={[s.text, { color }]}>{label}</Text>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  badge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.full },
+  dot: { width: 6, height: 6, borderRadius: radius.full, marginRight: 5 },
+  text: { fontSize: 12, fontWeight: '600' },
+});

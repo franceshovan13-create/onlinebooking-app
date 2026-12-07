@@ -1,98 +1,100 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { Session } from '@supabase/supabase-js';
+import { logout } from '../lib/auth';
+import { supabase } from '../lib/supabase';
+import type { Profile } from '../lib/types';
+import { AppShell } from '../screens/AppShell';
+import { LoginScreen } from '../screens/LoginScreen';
+import { WelcomeScreen } from '../screens/WelcomeScreen';
+import { Button } from '../ui/Button';
+import { colors, spacing, type } from '../ui/theme';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+// Entry point (this is the only file Expo Router treats as a page).
+// It decides: loading -> login screen -> the app.
+export default function Root() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  // The loaded profile remembers which user it belongs to, so a stale one is never shown.
+  const [loadedProfile, setLoadedProfile] = useState<{ userId: string; profile: Profile | null; error: string } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [welcomeDone, setWelcomeDone] = useState(false);
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthReady(true);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  // The role comes from the database (profiles table), never from the app.
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    supabase
+      .from('profiles')
+      .select('id, email, full_name, role, phone, address')
+      .eq('id', userId)
+      .single()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error || !data) setLoadedProfile({ userId, profile: null, error: error?.message || 'Profile not found.' });
+        else setLoadedProfile({ userId, profile: data as Profile, error: '' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, reloadKey]);
+
+  const current = loadedProfile && loadedProfile.userId === userId ? loadedProfile : null;
+  const profile = current?.profile ?? null;
+  const profileError = current?.error ?? '';
+
+  if (!authReady) {
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
+      <SafeAreaView style={s.center}>
+        <ActivityIndicator color={colors.hint} size="large" />
+      </SafeAreaView>
     );
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+  // Logged-out visitors see the welcome slides first, then the login page.
+  if (!session) return welcomeDone ? <LoginScreen /> : <WelcomeScreen onDone={() => setWelcomeDone(true)} />;
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
+  if (profileError) {
+    return (
+      <SafeAreaView style={s.safe}>
+        <View style={s.errorBox}>
+          <Text style={s.title}>Could not load your account</Text>
+          <Text style={s.sub}>{profileError}</Text>
+          <Button title="Try again" size="md" block icon="refresh" onPress={() => setReloadKey((k) => k + 1)} style={{ marginBottom: spacing.smd }} />
+          <Button title="Log out" size="md" block variant="outline" icon="log-out-outline" onPress={logout} />
+        </View>
       </SafeAreaView>
-    </ThemedView>
-  );
+    );
+  }
+
+  if (!profile) {
+    return (
+      <SafeAreaView style={s.center}>
+        <ActivityIndicator color={colors.hint} size="large" />
+      </SafeAreaView>
+    );
+  }
+
+  return <AppShell key={profile.id} profile={profile} onProfileUpdated={() => setReloadKey((k) => k + 1)} />;
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center' },
+  errorBox: { flex: 1, padding: spacing.lg, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center' },
+  title: type.title,
+  sub: { ...type.subhead, marginTop: spacing.xs, marginBottom: spacing.lg },
 });
