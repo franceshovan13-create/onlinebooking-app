@@ -3,12 +3,17 @@ import type { ReactNode } from 'react';
 import { Modal, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fmtDateTime, formatPhone, isWalkIn, labelFromKey, peso } from '../../lib/format';
+import { itemLabel, itemsOf, lineTotal, receiptTotals, shareReceipt } from '../../lib/receipt';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking, Notice } from '../../lib/types';
+import { Banner } from '../../ui/Banner';
+import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { IconButton } from '../../ui/IconButton';
 import { InfoRow } from '../../ui/List';
+import { Stars, ratingLabel } from '../../ui/Stars';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { TextField } from '../../ui/TextField';
 import { colors, radius, spacing, type } from '../../ui/theme';
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
@@ -46,7 +51,26 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
   }, [bookingId]);
   const activity = loadedActivity && loadedActivity.bookingId === bookingId ? loadedActivity.list : [];
   const completed = b?.status === 'Completed';
-  const finalPrice = b ? (b.final_price ?? b.price) : 0;
+  const extras = b ? itemsOf(ctx.items, b.id) : [];
+  const totals = b ? receiptTotals(b, extras) : { subtotal: 0, total: 0, adjustment: 0 };
+  const finalPrice = totals.total;
+  const review = b ? ctx.reviews.find((r) => r.booking_id === b.id) : undefined;
+
+  // Kept with the booking it belongs to, so it doesn't show on the next one opened.
+  const [failed, setFailed] = useState<{ bookingId: string; text: string } | null>(null);
+  const shareError = failed && failed.bookingId === bookingId ? failed.text : '';
+  const [sharing, setSharing] = useState(false);
+  const share = async () => {
+    if (!b || sharing) return;
+    setSharing(true);
+    setFailed(null);
+    try {
+      await shareReceipt(b, extras, isWorker ? undefined : review);
+    } catch (e) {
+      setFailed({ bookingId: b.id, text: e instanceof Error ? e.message : 'Could not create the receipt.' });
+    }
+    setSharing(false);
+  };
 
   return (
     <Modal visible={!!b} animationType="slide" onRequestClose={onClose}>
@@ -106,10 +130,40 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
                 <InfoRow label={completed ? 'Completed on' : b.status === 'No-show' ? 'Marked as no-show' : 'Cancelled on'} value={fmtDateTime(b.updated_at)} />
               </Block>
 
-              <Block title="Price">
-                <InfoRow label="Estimated" value={peso(b.price)} />
-                <InfoRow label="Final" value={completed ? peso(finalPrice) : 'Not charged'} strong={completed} />
-              </Block>
+              {completed ? (
+                <>
+                  <Block title="Receipt">
+                    <InfoRow label={b.service_title} value={peso(b.price)} />
+                    {extras.map((i) => (
+                      <InfoRow key={i.id} label={itemLabel(i)} value={peso(lineTotal(i))} />
+                    ))}
+                    {(extras.length > 0 || totals.adjustment !== 0) && <InfoRow label="Subtotal" value={peso(totals.subtotal)} />}
+                    {totals.adjustment !== 0 && (
+                      <InfoRow label={totals.adjustment < 0 ? 'Discount' : 'Adjustment'} value={`${totals.adjustment < 0 ? '−' : '+'}${peso(Math.abs(totals.adjustment))}`} />
+                    )}
+                    <InfoRow label="Total paid" value={peso(totals.total)} strong />
+                  </Block>
+                  {!!shareError && <Banner type="error" text={shareError} style={{ marginBottom: spacing.smd }} />}
+                  <Button title="Save or share receipt" icon="share-outline" variant="outline" size="md" block loading={sharing} onPress={share} style={{ marginBottom: spacing.mdl }} />
+                </>
+              ) : (
+                <Block title="Price">
+                  <InfoRow label="Estimated" value={peso(b.price)} />
+                  <InfoRow label="Final" value="Not charged" />
+                </Block>
+              )}
+
+              {review && (
+                <Block title={isWorker ? 'Customer rating' : 'Your rating'}>
+                  <View style={s.ratingHead}>
+                    <Stars value={review.rating} size={20} />
+                    <Text style={s.ratingLabel}>{ratingLabel(review.rating)}</Text>
+                  </View>
+                  {!!review.comment && <Text style={s.note}>{review.comment}</Text>}
+                  <Text style={s.ratingDate}>{fmtDateTime(review.created_at)}</Text>
+                </Block>
+              )}
+              {completed && !review && !isWorker && <RateService booking={b} ctx={ctx} />}
 
               {!!b.mechanic_notes && (
                 <Block title="Mechanic's notes">
@@ -147,6 +201,38 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
   );
 }
 
+// Customer: rate a completed service once (1-5 stars and an optional comment).
+function RateService({ booking, ctx }: { booking: Booking; ctx: AppCtx }) {
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const [error, setError] = useState('');
+  const [working, setWorking] = useState(false);
+
+  const send = async () => {
+    if (working || rating === 0) return;
+    setWorking(true);
+    setError('');
+    const { error: e } = await supabase.from('booking_reviews').insert({ booking_id: booking.id, rating, comment: comment.trim() });
+    setWorking(false);
+    if (e) return setError(e.code === '23505' ? 'You have already rated this service.' : e.message);
+    await ctx.sync();
+  };
+
+  return (
+    <Block title="Rate this service">
+      <Text style={[s.note, { paddingBottom: 0 }]}>How did we do? Your rating helps the shop improve.</Text>
+      <View style={s.ratingPick}>
+        <Stars value={rating} onChange={setRating} size={32} />
+        <Text style={s.ratingLabel}>{rating ? ratingLabel(rating) : 'Tap a star'}</Text>
+      </View>
+      <TextField placeholder="Tell us more (optional)" accessibilityLabel="Comment" value={comment} onChangeText={setComment} multiline maxLength={500} />
+      {!!error && <Banner type="error" text={error} style={{ marginTop: spacing.sm }} />}
+      <Button title="Send rating" icon="star" variant="accent" size="md" block disabled={rating === 0} loading={working} onPress={send} style={{ marginVertical: spacing.smd }} />
+      <Text style={s.ratingDate}>Ratings can’t be changed once sent.</Text>
+    </Block>
+  );
+}
+
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   frame: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center' },
@@ -171,4 +257,8 @@ const s = StyleSheet.create({
   activityLine: { flex: 1, width: 1, backgroundColor: colors.line, marginTop: spacing.xs },
   activityText: { ...type.label, fontWeight: '500' },
   activityTime: { ...type.caption, marginTop: 2 },
+  ratingHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.sm },
+  ratingPick: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd, paddingVertical: spacing.md },
+  ratingLabel: { ...type.label, color: colors.sub },
+  ratingDate: { ...type.caption, paddingBottom: spacing.sm },
 });

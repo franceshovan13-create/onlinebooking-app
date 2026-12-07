@@ -5,13 +5,14 @@ import type { AppCtx } from '../../lib/types';
 import { EmptyState } from '../../ui/EmptyState';
 import { ListGroup, ListRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { Stars } from '../../ui/Stars';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { colors, spacing, type } from '../../ui/theme';
 import { HistoryDetail } from './HistoryDetail';
 
 // History tab (used by every role). Tap a row to see all the details.
 export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
-  const { isStaff, isMechanic, closedBookings } = ctx;
+  const { isStaff, isMechanic, closedBookings, reviews } = ctx;
   const isWorker = isStaff || isMechanic;
   const list = closedBookings;
 
@@ -29,7 +30,9 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
         <EmptyState icon="receipt-outline" title="Nothing here yet" text="Finished repairs will show up here." />
       ) : (
         <ListGroup>
-          {list.map((b) => (
+          {list.map((b) => {
+            const review = reviews.find((r) => r.booking_id === b.id);
+            return (
             <ListRow
               key={b.id}
               title={b.service_title}
@@ -39,16 +42,25 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
                 b.status === 'Completed' ? (
                   <View style={s.right}>
                     <Text style={s.price}>{peso(b.final_price ?? b.price)}</Text>
-                    <Text style={s.done}>Completed</Text>
+                    {review ? (
+                      <View style={s.stars}>
+                        <Stars value={review.rating} size={12} />
+                      </View>
+                    ) : isWorker ? (
+                      <Text style={s.done}>Completed</Text>
+                    ) : (
+                      <Text style={s.rate}>Rate this service</Text>
+                    )}
                   </View>
                 ) : (
                   <StatusBadge status={b.status} />
                 )
               }
               onPress={() => setOpenId(b.id)}
-              accessibilityLabel={`${b.service_title}, ${b.status}, ${labelFromKey(b.service_date)}`}
+              accessibilityLabel={`${b.service_title}, ${b.status}, ${labelFromKey(b.service_date)}${review ? `, rated ${review.rating} of 5` : ''}`}
             />
-          ))}
+            );
+          })}
         </ListGroup>
       )}
 
@@ -61,4 +73,6 @@ const s = StyleSheet.create({
   right: { alignItems: 'flex-end' },
   price: type.bodyStrong,
   done: { ...type.caption, color: colors.successInk, marginTop: spacing.xs / 2 },
+  rate: { ...type.caption, color: colors.accentInk, fontWeight: '600', marginTop: spacing.xs / 2 },
+  stars: { marginTop: spacing.xs },
 });

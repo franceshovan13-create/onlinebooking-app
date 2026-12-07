@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
-import { fmtDateTime, getSteps, labelFromKey } from '../../lib/format';
+import { fmtDateTime, getSteps, labelFromKey, peso } from '../../lib/format';
+import { extrasTotal, itemLabel, itemsOf, lineTotal } from '../../lib/receipt';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
 import { Button, ButtonRow } from '../../ui/Button';
 import { Card, Divider } from '../../ui/Card';
+import { InfoRow } from '../../ui/List';
 import { EmptyState } from '../../ui/EmptyState';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
@@ -16,7 +18,7 @@ import { RescheduleSheet } from '../shared/RescheduleSheet';
 
 // Customer tab: Status (live repair progress)
 export function StatusScreen({ ctx }: { ctx: AppCtx }) {
-  const { activeBookings, bikes, notices, say, sync, go } = ctx;
+  const { activeBookings, bikes, notices, items, say, sync, go } = ctx;
   const [working, setWorking] = useState(false);
   const [moving, setMoving] = useState<Booking | null>(null);
 
@@ -47,6 +49,7 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
         activeBookings.map((b) => {
           const lastNotice = notices.find((n) => n.booking_id === b.id);
           const steps = getSteps(b.status);
+          const extras = itemsOf(items, b.id);
           return (
             <Card key={b.id} style={{ marginBottom: spacing.md }}>
               <View style={s.head}>
@@ -60,6 +63,17 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
 
               {b.status === 'Delayed' && <Banner type="error" title="Delayed" text={b.delay_reason || 'The shop will update you soon.'} style={{ marginTop: spacing.smd }} />}
               {!!b.mechanic_notes && <Banner type="info" title="Note from the mechanic" text={b.mechanic_notes} style={{ marginTop: spacing.smd }} />}
+
+              {extras.length > 0 && (
+                <View style={s.extras}>
+                  <Text style={s.extrasTitle}>Parts & labour so far</Text>
+                  <InfoRow label={b.service_title} value={peso(b.price)} />
+                  {extras.map((i) => (
+                    <InfoRow key={i.id} label={itemLabel(i)} value={peso(lineTotal(i))} />
+                  ))}
+                  <InfoRow label="Estimated total" value={peso(Number(b.price) + extrasTotal(extras))} strong />
+                </View>
+              )}
 
               <Divider style={{ marginVertical: spacing.md }} />
 
@@ -111,4 +125,6 @@ const s = StyleSheet.create({
   line: { flex: 1, width: 2, backgroundColor: colors.line, marginVertical: 2 },
   stepText: { ...type.label, fontWeight: '500', paddingTop: 1, flex: 1 },
   meta: { ...type.caption, marginTop: spacing.sm },
+  extras: { marginTop: spacing.md, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  extrasTitle: { ...type.overline, marginBottom: spacing.xs },
 });

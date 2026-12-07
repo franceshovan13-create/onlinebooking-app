@@ -40,7 +40,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const [flash, setFlash] = useState<Flash | null>(null);
   const [bookServiceId, setBookServiceId] = useState<string | null>(null);
 
-  const { allBookings, allBikes, notices, services, takenSlots, closures, people, loaded, loadError, sync } = useAppData(profile);
+  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, loaded, loadError, sync } = useAppData(profile);
   const banner: Flash | null = flash ?? (loadError ? { type: 'error', text: loadError } : null);
 
   const say = useCallback((type: 'error' | 'ok', text: string) => setFlash({ type, text }), []);
@@ -87,6 +87,8 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     services,
     takenSlots,
     closures,
+    items,
+    reviews,
     activeBookings: bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)),
     completedBookings: bookings.filter((b) => b.status === 'Completed'),
     closedBookings: bookings.filter((b) => CLOSED_STATUSES.includes(b.status)),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { toDay } from '../lib/format';
-import type { Booking, Closure, Motorcycle, Notice, Profile, Service, TakenSlot } from '../lib/types';
+import type { Booking, BookingItem, Closure, Motorcycle, Notice, Profile, Review, Service, TakenSlot } from '../lib/types';
 
 type Lists = {
   allBookings: Booking[];
@@ -11,12 +11,14 @@ type Lists = {
   takenSlots: TakenSlot[];
   closures: Closure[];
   people: Profile[];
+  items: BookingItem[];
+  reviews: Review[];
 };
 type AppData = Lists & { loaded: boolean; loadError: string };
 // A list is null when its query failed, so the last good copy is kept.
 type FetchResult = { [K in keyof Lists]: Lists[K] | null } & { error: string };
 
-const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], loaded: false, loadError: '' };
+const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], loaded: false, loadError: '' };
 
 // bookings link to profiles twice (customer + mechanic), so name the foreign key.
 const BOOKING_SELECT =
@@ -36,7 +38,7 @@ const withWalkIn = (b: Booking): Booking =>
 // Fetches everything in one go. Row Level Security in the database decides
 // what each user is allowed to see.
 async function fetchAll(me: Profile): Promise<FetchResult> {
-  const [b, m, n, s, t, c, p] = await Promise.all([
+  const [b, m, n, s, t, c, p, i, r] = await Promise.all([
     supabase.from('bookings').select(BOOKING_SELECT).order('created_at', { ascending: false }),
     supabase.from('motorcycles').select('*').order('created_at', { ascending: false }),
     // Staff may read every notification (for booking activity), but the bell only shows their own.
@@ -47,8 +49,10 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     me.role === 'staff'
       ? supabase.from('profiles').select('id, email, full_name, role, phone, address').order('full_name')
       : Promise.resolve({ data: [] as Profile[], error: null }),
+    supabase.from('booking_items').select('*').order('created_at'),
+    supabase.from('booking_reviews').select('*').order('created_at', { ascending: false }),
   ]);
-  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error;
+  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error;
   return {
     allBookings: (b.data as unknown as Booking[] | null)?.map(withWalkIn) ?? null,
     allBikes: (m.data as Motorcycle[] | null) ?? null,
@@ -57,6 +61,9 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     takenSlots: (t.data as TakenSlot[] | null) ?? null,
     closures: (c.data as Closure[] | null) ?? null,
     people: (p.data as Profile[] | null) ?? null,
+    // numeric columns can arrive as strings; keep amounts as numbers
+    items: (i.data as BookingItem[] | null)?.map((x) => ({ ...x, unit_price: Number(x.unit_price) })) ?? null,
+    reviews: (r.data as Review[] | null) ?? null,
     error: firstError ? firstError.message : '',
   };
 }
@@ -69,6 +76,8 @@ const merge = (prev: AppData, r: FetchResult): AppData => ({
   takenSlots: r.takenSlots ?? prev.takenSlots,
   closures: r.closures ?? prev.closures,
   people: r.people ?? prev.people,
+  items: r.items ?? prev.items,
+  reviews: r.reviews ?? prev.reviews,
   loaded: true,
   loadError: r.error,
 });
@@ -83,7 +92,7 @@ export function useAppData(me: Profile) {
     setData((prev) => merge(prev, r));
   }, [me]);
 
-  // first load + live updates: refresh whenever a booking or notification changes
+  // first load + live updates: refresh whenever a booking, notification, item or review changes
   // (closed days have no live feed; they refresh with everything else)
   useEffect(() => {
     let active = true;
@@ -97,6 +106,8 @@ export function useAppData(me: Profile) {
       .channel('motocare-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, refresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_items' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_reviews' }, refresh)
       .subscribe();
     return () => {
       active = false;

@@ -16,7 +16,9 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
 import { colors, radius, spacing, type } from '../../ui/theme';
+import { extrasTotal, itemsOf } from '../../lib/receipt';
 import { RescheduleSheet } from '../shared/RescheduleSheet';
+import { JobItems } from './JobItems';
 import { WalkInSheet } from './WalkInSheet';
 
 type JobForm = { delay: string; odo: string; price: string; note: string | null; cancel: string };
@@ -27,7 +29,7 @@ type Filter = 'all' | 'today' | 'upcoming' | 'overdue' | 'unassigned';
 // Jobs board. Staff (front desk) see every open booking, assign mechanics and
 // cancel. Mechanics see only the jobs assigned to them.
 export function JobsScreen({ ctx }: { ctx: AppCtx }) {
-  const { activeBookings, people, isStaff, isMechanic, say, sync } = ctx;
+  const { activeBookings, people, items, isStaff, isMechanic, say, sync } = ctx;
 
   const [jobForms, setJobForms] = useState<Record<string, JobForm>>({});
   const [working, setWorking] = useState(false);
@@ -140,7 +142,8 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
     const f = getForm(b.id);
     if (!f.odo) return say('error', 'Enter the final odometer reading.');
     const odo = parseInt(f.odo, 10);
-    const price = f.price.trim() === '' ? b.price : Number(f.price);
+    // Blank = the service price plus the parts and labour on the job.
+    const price = f.price.trim() === '' ? Number(b.price) + extrasTotal(itemsOf(items, b.id)) : Number(f.price);
     if (!Number.isFinite(price) || price < 0) return say('error', 'Enter a valid final price.');
     const sure = await confirmAction(
       'Complete this job?',
@@ -294,6 +297,12 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
               </Panel>
             )}
 
+            {open && (
+              <Panel title="Parts & labour" hint="Shown on the receipt">
+                <JobItems booking={b} items={itemsOf(items, b.id)} ctx={ctx} />
+              </Panel>
+            )}
+
             {b.status === 'In Progress' && (
               <Panel title="Report a delay">
                 <TextField placeholder="e.g. Waiting for parts" accessibilityLabel="Delay reason" value={form.delay} onChangeText={(t) => setField(b.id, 'delay', t)} maxLength={120} />
@@ -314,7 +323,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                   />
                   <TextField
                     label="Final price (₱)"
-                    placeholder={String(b.price)}
+                    placeholder={String(Number(b.price) + extrasTotal(itemsOf(items, b.id)))}
                     value={form.price}
                     onChangeText={(t) => setField(b.id, 'price', t.replace(/[^0-9.]/g, ''))}
                     keyboardType="numeric"
