@@ -133,7 +133,9 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
               {completed ? (
                 <>
                   <Block title="Receipt">
-                    <InfoRow label={b.service_title} value={peso(b.price)} />
+                    {b.services.map((sv) => (
+                      <InfoRow key={sv.id} label={sv.title} value={peso(sv.price)} />
+                    ))}
                     {extras.map((i) => (
                       <InfoRow key={i.id} label={itemLabel(i)} value={peso(lineTotal(i))} />
                     ))}

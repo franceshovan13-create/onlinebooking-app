@@ -37,6 +37,8 @@ export const colors = {
   accentSoft: '#ECFDF5', // tinted fill for highlighted items
   accentLine: '#A7F3D0', // border for highlighted items
   accentTrack: 'rgba(16,185,129,0.22)', // unfilled progress track on dark surfaces
+  selected: '#16A34A', // green fill behind a picked time slot or drop-off window (white bold text on it)
+  onSelected: '#FFFFFF', // text/icons on the selected fill
   pressed: '#E3F5EC', // pressed rows, options and tiles
   star: '#D97706', // filled rating stars (amber, 3:1 on white)
 

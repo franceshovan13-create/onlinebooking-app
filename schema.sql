@@ -2,17 +2,18 @@
 -- MotoCare database schema (Supabase / Postgres 17)
 --
 -- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-07
--- after migrations 20261206120000 .. 20261207150100 were applied.
+-- after migrations 20261206120000 .. 20261207170000 were applied.
 -- Use it to rebuild the database from scratch in the Supabase SQL Editor.
 -- Day-to-day changes go in supabase/migrations/, not here.
 --
 -- !!! WARNING: running this script DROPS and recreates every MotoCare table.
 -- !!! ALL bookings, parts and labour, ratings, motorcycles, notifications,
--- !!! services, closed days and profiles are lost.
+-- !!! services, closed days, shop settings and profiles are lost.
 -- !!! (auth.users accounts are kept; see section 8 to recreate their profiles.)
 --
 -- Keep in sync with src/lib/constants.ts:
---   TIME_SLOTS          <-> check_booking_slot() time slot list
+--   ALL_SLOTS           <-> check_booking_slot() time slot list
+--   MAX_SERVICES        <-> prepare_booking() "up to 5 services"
 --   MAX_ADVANCE_DAYS    <-> check_booking_slot() "shop_today() + 90"
 --   CLOSED_WEEKDAYS     <-> shop_closed_weekdays()
 --   SERVICE_INTERVAL_KM <-> after_booking_change() "+ 3000"
@@ -32,6 +33,7 @@ drop trigger if exists on_auth_user_created on auth.users;
 
 drop table if exists public.booking_reviews cascade;
 drop table if exists public.booking_items   cascade;
+drop table if exists public.shop_settings cascade;
 drop table if exists public.shop_closures cascade;
 drop table if exists public.notifications cascade;
 drop table if exists public.bookings      cascade;
@@ -56,6 +58,7 @@ drop function if exists public.guard_booking_item()               cascade;
 drop function if exists public.prepare_review()                   cascade;
 drop function if exists public.after_review()                     cascade;
 drop function if exists public.taken_slots()                      cascade;
+drop function if exists public.enforce_slot_capacity()            cascade;
 drop function if exists public.update_my_name(text)               cascade;
 drop function if exists public.update_my_contact(text, text)      cascade;
 drop function if exists public.mark_notifications_read()          cascade;
@@ -102,9 +105,10 @@ create table public.bookings (
   ticket                text          not null unique default ('BK-' || upper(substr(md5(gen_random_uuid()::text), 1, 6))),
   customer_id           uuid          default auth.uid() references public.profiles (id) on delete cascade,  -- null: guest walk-in
   motorcycle_id         uuid          references public.motorcycles (id) on delete cascade,                 -- null: guest walk-in
-  service_id            text          not null references public.services (id),
-  service_title         text          not null,           -- snapshot, filled by prepare_booking()
-  price                 numeric(10,2) not null,           -- snapshot, filled by prepare_booking()
+  service_id            text          not null references public.services (id),  -- first of the booked services
+  service_title         text          not null,           -- snapshot: titles joined with " + ", filled by prepare_booking()
+  price                 numeric(10,2) not null,           -- snapshot: total of the services, filled by prepare_booking()
+  services              jsonb         not null default '[]'::jsonb check (jsonb_typeof(services) = 'array'),  -- snapshot [{id, title, price}], 1-5
   service_date          date          not null,
   time_slot             text          not null,
   notes                 text          not null default '' check (char_length(notes) <= 300),
@@ -142,9 +146,8 @@ create index motorcycles_owner_idx   on public.motorcycles (owner_id);
 create index bookings_booked_by_idx  on public.bookings (booked_by);
 create index bookings_reminder_idx   on public.bookings (service_date) where status = 'Pending' and reminded_at is null;
 
--- The shop takes one active job per date + time slot.
-create unique index one_active_booking_per_slot
-  on public.bookings (service_date, time_slot)
+-- Active bookings per date + time slot (capacity is enforced by enforce_slot_capacity()).
+create index bookings_active_slot_idx on public.bookings (service_date, time_slot)
   where status in ('Pending', 'In Progress', 'Delayed');
 
 -- Written only by the after_booking_change() trigger. Every row is queued for
@@ -175,6 +178,15 @@ create table public.shop_closures (
   reason      text        not null default '' check (char_length(reason) <= 80),
   created_at  timestamptz not null default now()
 );
+
+-- Single-row shop settings (id is always true). slot_capacity: how many bikes
+-- the shop takes per time slot; staff edit it on the Services tab.
+create table public.shop_settings (
+  id            boolean     primary key default true check (id),
+  slot_capacity integer     not null default 1 check (slot_capacity between 1 and 10),
+  updated_at    timestamptz not null default now()
+);
+insert into public.shop_settings default values;
 
 -- Extra parts and labour on a job, on top of the booked service price
 -- (receipt total = price + items). Written by staff or the assigned mechanic
@@ -272,6 +284,8 @@ as $$
 $$;
 
 -- Shared date/slot checks for new and rescheduled bookings.
+-- Slots: flexible drop-off windows ('8 AM-12 PM', '1 PM-5 PM') and exact times
+-- every 30 minutes. Must match ALL_SLOTS in src/lib/constants.ts.
 -- earliest: first allowed day (tomorrow for customers, today for staff).
 create or replace function public.check_booking_slot(d date, slot text, earliest date)
 returns void
@@ -292,7 +306,12 @@ begin
     raise exception 'Bookings can be made up to 90 days ahead';
   end if;
 
-  if slot not in ('8:00 AM', '9:00 AM', '10:00 AM', '11:00 AM', '1:00 PM', '2:00 PM', '3:00 PM', '4:00 PM', '5:00 PM') then
+  if slot not in (
+    '8 AM-12 PM',
+    '8:00 AM', '8:30 AM', '9:00 AM', '9:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM',
+    '1 PM-5 PM',
+    '1:00 PM', '1:30 PM', '2:00 PM', '2:30 PM', '3:00 PM', '3:30 PM', '4:00 PM', '4:30 PM', '5:00 PM'
+  ) then
     raise exception 'Invalid time slot';
   end if;
 
@@ -345,6 +364,9 @@ create trigger on_auth_user_created
 -- Customers book for themselves from tomorrow. Staff may book from today for
 -- a registered customer (one of their motorcycles) or a guest walk-in
 -- (customer_id / motorcycle_id null, details in the walk_in_* columns).
+-- The client sends services: [{id}] (1-5); this stores the snapshot
+-- [{id, title, price}], service_id = the first, service_title = the titles
+-- joined with " + " and price = the total.
 create or replace function public.prepare_booking()
 returns trigger
 language plpgsql
@@ -352,10 +374,12 @@ security definer
 set search_path = public
 as $$
 declare
-  s        public.services%rowtype;
   uid      uuid    := auth.uid();
   by_staff boolean;
   phone    text;
+  ids      text[];
+  snapshot jsonb;
+  found_n  integer;
 begin
   if uid is null then
     raise exception 'Not signed in';
@@ -366,8 +390,27 @@ begin
     new.customer_id := uid;
   end if;
 
-  select * into s from public.services where id = new.service_id and active;
-  if not found then
+  -- Service ids from the services list, or the single service_id (older app).
+  select coalesce(array_agg(e->>'id' order by n), '{}') into ids
+  from jsonb_array_elements(case when jsonb_typeof(new.services) = 'array' then new.services else '[]'::jsonb end)
+       with ordinality as t(e, n)
+  where coalesce(e->>'id', '') <> '';
+  if cardinality(ids) = 0 then
+    ids := array[new.service_id];
+  end if;
+  if cardinality(ids) > 5 then
+    raise exception 'You can book up to 5 services at once';
+  end if;
+  if cardinality(ids) <> (select count(distinct x) from unnest(ids) as x) then
+    raise exception 'Each service can only be booked once';
+  end if;
+
+  select jsonb_agg(jsonb_build_object('id', s.id, 'title', s.title, 'price', s.price) order by array_position(ids, s.id)),
+         count(*)
+    into snapshot, found_n
+  from public.services s
+  where s.id = any (ids) and s.active;
+  if found_n <> cardinality(ids) then
     raise exception 'That service is not available';
   end if;
 
@@ -409,8 +452,10 @@ begin
     case when by_staff then public.shop_today() else public.shop_today() + 1 end
   );
 
-  new.service_title        := s.title;
-  new.price                := s.price;
+  new.services             := snapshot;
+  new.service_id           := ids[1];
+  new.service_title        := (select string_agg(e->>'title', ' + ' order by n) from jsonb_array_elements(snapshot) with ordinality as t(e, n));
+  new.price                := (select sum((e->>'price')::numeric) from jsonb_array_elements(snapshot) as e);
   new.status               := 'Pending';
   new.delay_reason         := '';
   new.cancel_reason        := '';
@@ -429,6 +474,50 @@ $$;
 create trigger bookings_prepare
   before insert on public.bookings
   for each row execute function public.prepare_booking();
+
+
+-- BEFORE INSERT/UPDATE on bookings (named to run after bookings_guard and
+-- bookings_prepare): an active booking may only take a slot that still has
+-- room. The advisory lock makes concurrent bookings of the same slot wait
+-- for each other. A full slot raises 23505, shown by the app as "that time
+-- was just taken".
+create or replace function public.enforce_slot_capacity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  cap    integer;
+  booked integer;
+begin
+  if new.status not in ('Pending', 'In Progress', 'Delayed') then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.service_date = old.service_date and new.time_slot = old.time_slot then
+    return new;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('motocare-slot ' || new.service_date || ' ' || new.time_slot, 0));
+
+  select coalesce(max(slot_capacity), 1) into cap from public.shop_settings;
+  select count(*) into booked
+  from public.bookings
+  where service_date = new.service_date
+    and time_slot = new.time_slot
+    and status in ('Pending', 'In Progress', 'Delayed')
+    and id <> new.id;
+
+  if booked >= cap then
+    raise exception 'That time is fully booked. Please choose another.' using errcode = 'unique_violation';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger bookings_slot_capacity
+  before insert or update on public.bookings
+  for each row execute function public.enforce_slot_capacity();
 
 
 -- BEFORE UPDATE on bookings: who may change which columns, and which status
@@ -909,7 +998,7 @@ create trigger booking_reviews_after
 -- 4. RPC functions (called from the app via supabase.rpc)
 -- -----------------------------------------------------------------------------
 
--- Booked slots for every customer, without exposing whose booking it is.
+-- Full slots for every customer, without exposing whose bookings they are.
 create or replace function public.taken_slots()
 returns table (service_date date, time_slot text)
 language sql
@@ -917,9 +1006,11 @@ stable
 security definer
 set search_path = public
 as $$
-  select service_date, time_slot
-  from public.bookings
-  where status in ('Pending', 'In Progress', 'Delayed');
+  select b.service_date, b.time_slot
+  from public.bookings b
+  where b.status in ('Pending', 'In Progress', 'Delayed')
+  group by b.service_date, b.time_slot
+  having count(*) >= (select coalesce(max(slot_capacity), 1) from public.shop_settings);
 $$;
 
 -- Profile edits go through these functions; there is no general UPDATE policy
@@ -1040,11 +1131,16 @@ grant  execute on function public.normalize_ph_mobile(text)       to authenticat
 revoke execute on function public.guard_booking_item()            from public, anon, authenticated;
 revoke execute on function public.prepare_review()                from public, anon, authenticated;
 revoke execute on function public.after_review()                  from public, anon, authenticated;
+revoke execute on function public.enforce_slot_capacity()         from public, anon, authenticated;
 
 revoke all on public.profiles, public.services, public.motorcycles, public.bookings, public.notifications, public.shop_closures,
               public.booking_items, public.booking_reviews from anon;
 grant  all on public.profiles, public.services, public.motorcycles, public.bookings, public.notifications, public.shop_closures,
               public.booking_items, public.booking_reviews to authenticated, service_role;
+
+revoke all on public.shop_settings from anon;
+grant  select, update on public.shop_settings to authenticated;
+grant  all on public.shop_settings to service_role;
 
 
 -- -----------------------------------------------------------------------------
@@ -1057,6 +1153,7 @@ alter table public.motorcycles   enable row level security;
 alter table public.bookings      enable row level security;
 alter table public.notifications enable row level security;
 alter table public.shop_closures enable row level security;
+alter table public.shop_settings enable row level security;
 alter table public.booking_items   enable row level security;
 alter table public.booking_reviews enable row level security;
 
@@ -1167,6 +1264,16 @@ create policy "closures staff insert" on public.shop_closures
 create policy "closures staff delete" on public.shop_closures
   for delete to authenticated
   using ((select public.is_staff()));
+
+-- shop_settings: everyone reads; staff update.
+create policy "settings read" on public.shop_settings
+  for select to authenticated
+  using (true);
+
+create policy "settings staff update" on public.shop_settings
+  for update to authenticated
+  using ((select public.is_staff()))
+  with check ((select public.is_staff()));
 
 -- booking_items: readable by whoever can read the booking; written by staff
 -- and the assigned mechanic, one policy per action (guard_booking_item()

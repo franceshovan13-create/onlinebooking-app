@@ -67,7 +67,9 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
               {extras.length > 0 && (
                 <View style={s.extras}>
                   <Text style={s.extrasTitle}>Parts & labour so far</Text>
-                  <InfoRow label={b.service_title} value={peso(b.price)} />
+                  {b.services.map((sv) => (
+                    <InfoRow key={sv.id} label={sv.title} value={peso(sv.price)} />
+                  ))}
                   {extras.map((i) => (
                     <InfoRow key={i.id} label={itemLabel(i)} value={peso(lineTotal(i))} />
                   ))}

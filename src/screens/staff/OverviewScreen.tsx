@@ -58,12 +58,15 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
   const walkIns = booked.filter((b) => !!b.booked_by && b.booked_by !== b.customer_id).length;
 
   const byService = new Map<string, { count: number; revenue: number }>();
-  booked.forEach((b) => {
-    const row = byService.get(b.service_title) ?? { count: 0, revenue: 0 };
-    row.count += 1;
-    if (b.status === 'Completed') row.revenue += amount(b);
-    byService.set(b.service_title, row);
-  });
+  // Each service on a booking counts once; revenue uses the price it was booked at.
+  booked.forEach((b) =>
+    b.services.forEach((sv) => {
+      const row = byService.get(sv.title) ?? { count: 0, revenue: 0 };
+      row.count += 1;
+      if (b.status === 'Completed') row.revenue += Number(sv.price);
+      byService.set(sv.title, row);
+    })
+  );
   const topServices = [...byService.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, TOP);
 
   // Ratings given in the period
@@ -172,7 +175,7 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
           {topServices.map(([title, row]) => (
             <Bar key={title} label={title} value={row.count} max={topServices[0][1].count} display={`${row.count} · ${peso(row.revenue)}`} />
           ))}
-          {topServices.length > 0 && <Text style={s.note}>Bookings made {p.text}, with revenue from the completed ones.</Text>}
+          {topServices.length > 0 && <Text style={s.note}>Times booked {p.text}, with the booked price of the completed ones (parts and labour not included).</Text>}
         </Card>
       </Section>
 

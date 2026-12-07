@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { toDay } from '../lib/format';
-import type { Booking, BookingItem, Closure, Motorcycle, Notice, Profile, Review, Service, TakenSlot } from '../lib/types';
+import type { Booking, BookingItem, Closure, Motorcycle, Notice, Profile, Review, Service, ShopSettings, TakenSlot } from '../lib/types';
 
 type Lists = {
   allBookings: Booking[];
@@ -13,32 +13,38 @@ type Lists = {
   people: Profile[];
   items: BookingItem[];
   reviews: Review[];
+  settings: ShopSettings;
 };
 type AppData = Lists & { loaded: boolean; loadError: string };
 // A list is null when its query failed, so the last good copy is kept.
 type FetchResult = { [K in keyof Lists]: Lists[K] | null } & { error: string };
 
-const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], loaded: false, loadError: '' };
+const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], settings: { slot_capacity: 1 }, loaded: false, loadError: '' };
 
 // bookings link to profiles twice (customer + mechanic), so name the foreign key.
 const BOOKING_SELECT =
   '*, motorcycles(model, plate, odometer), profiles:profiles!bookings_customer_id_fkey(full_name, email, phone, address), mechanic:profiles!bookings_assigned_mechanic_id_fkey(full_name)';
 
-// Guest walk-ins have no profile or motorcycle row. Give them the same shape
-// from the details typed in at the front desk, so every screen can show them.
-const withWalkIn = (b: Booking): Booking =>
-  b.customer_id
-    ? b
+// Shapes each booking the same way for every screen:
+// - guest walk-ins have no profile or motorcycle row, so those come from the
+//   details typed in at the front desk;
+// - services always lists at least the booked service, with numeric prices.
+const normalize = (b: Booking): Booking => {
+  const services = (b.services?.length ? b.services : [{ id: b.service_id, title: b.service_title, price: b.price }]).map((x) => ({ ...x, price: Number(x.price) }));
+  return b.customer_id
+    ? { ...b, services }
     : {
         ...b,
+        services,
         profiles: { full_name: b.walk_in_name, email: '', phone: b.walk_in_phone, address: '' },
         motorcycles: { model: b.walk_in_bike, plate: b.walk_in_plate, odometer: 0 },
       };
+};
 
 // Fetches everything in one go. Row Level Security in the database decides
 // what each user is allowed to see.
 async function fetchAll(me: Profile): Promise<FetchResult> {
-  const [b, m, n, s, t, c, p, i, r] = await Promise.all([
+  const [b, m, n, s, t, c, p, i, r, g] = await Promise.all([
     supabase.from('bookings').select(BOOKING_SELECT).order('created_at', { ascending: false }),
     supabase.from('motorcycles').select('*').order('created_at', { ascending: false }),
     // Staff may read every notification (for booking activity), but the bell only shows their own.
@@ -51,10 +57,11 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
       : Promise.resolve({ data: [] as Profile[], error: null }),
     supabase.from('booking_items').select('*').order('created_at'),
     supabase.from('booking_reviews').select('*').order('created_at', { ascending: false }),
+    supabase.from('shop_settings').select('slot_capacity').maybeSingle(),
   ]);
-  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error;
+  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error;
   return {
-    allBookings: (b.data as unknown as Booking[] | null)?.map(withWalkIn) ?? null,
+    allBookings: (b.data as unknown as Booking[] | null)?.map(normalize) ?? null,
     allBikes: (m.data as Motorcycle[] | null) ?? null,
     notices: (n.data as Notice[] | null) ?? null,
     services: (s.data as Service[] | null) ?? null,
@@ -64,6 +71,7 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     // numeric columns can arrive as strings; keep amounts as numbers
     items: (i.data as BookingItem[] | null)?.map((x) => ({ ...x, unit_price: Number(x.unit_price) })) ?? null,
     reviews: (r.data as Review[] | null) ?? null,
+    settings: g.error ? null : ((g.data as ShopSettings | null) ?? { slot_capacity: 1 }),
     error: firstError ? firstError.message : '',
   };
 }
@@ -78,6 +86,7 @@ const merge = (prev: AppData, r: FetchResult): AppData => ({
   people: r.people ?? prev.people,
   items: r.items ?? prev.items,
   reviews: r.reviews ?? prev.reviews,
+  settings: r.settings ?? prev.settings,
   loaded: true,
   loadError: r.error,
 });

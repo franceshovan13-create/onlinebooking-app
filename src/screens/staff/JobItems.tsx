@@ -68,7 +68,7 @@ export function JobItems({ booking, items, ctx }: { booking: Booking; items: Boo
 
       <View style={s.totals}>
         <Text style={s.totalText}>
-          Service {peso(booking.price)} + extras {peso(extras)}
+          {booking.services.length > 1 ? `${booking.services.length} services` : 'Service'} {peso(booking.price)} + extras {peso(extras)}
         </Text>
         <Text style={s.total}>{peso(Number(booking.price) + extras)}</Text>
       </View>

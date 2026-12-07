@@ -5,7 +5,7 @@ import { colors } from '../ui/theme';
 import { fmtDateTime, formatPhone, labelFromKey } from './format';
 import type { Booking, BookingItem, Review } from './types';
 
-// The receipt is the booked service price plus any parts and labour added on
+// The receipt is the booked services' prices plus any parts and labour added on
 // the job. A completed job's final price may differ (discount or extra
 // charge); the difference shows as an adjustment.
 
@@ -32,7 +32,7 @@ export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
     `<tr${opts.strong ? ' class="strong"' : ''}><td>${esc(label)}${opts.sub ? `<div class="sub">${esc(opts.sub)}</div>` : ''}</td><td class="num">${esc(value)}</td></tr>`;
 
   const lines = [
-    row(b.service_title, money(Number(b.price)), { sub: 'Service' }),
+    ...b.services.map((sv) => row(sv.title, money(Number(sv.price)), { sub: 'Service' })),
     ...list.map((i) => row(itemLabel(i), money(lineTotal(i)), { sub: `${i.kind === 'part' ? 'Part' : 'Labour'}${i.qty > 1 ? ` · ${money(Number(i.unit_price))} each` : ''}` })),
   ];
   const totals = [
