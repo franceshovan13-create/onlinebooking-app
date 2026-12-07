@@ -1,14 +1,18 @@
-// Sends queued MotoCare notifications by email (Resend).
+// Sends queued MotoCare notifications by email through a Gmail account (SMTP).
 //
 // Called by the database (ping_email_sender trigger) after notifications are
 // inserted. The request body is ignored: the function only sends rows the
 // database has already queued, so calling it cannot send arbitrary email.
 //
 // Secrets (Supabase dashboard -> Edge Functions -> Secrets):
-//   RESEND_API_KEY  required to send; without it rows are marked 'skipped'
-//   EMAIL_FROM      e.g. "MotoCare <updates@yourdomain.com>" (domain verified in Resend)
+//   GMAIL_USER          the Gmail address that sends, e.g. yourshop@gmail.com
+//   GMAIL_APP_PASSWORD  a 16-character Google app password (needs 2-Step Verification),
+//                       not the normal Gmail password
+// Without both, rows are marked 'skipped'. Edge Functions block ports 25 and
+// 587, so this uses Gmail's SSL port 465. Gmail allows about 500 emails a day.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided automatically.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import nodemailer from 'npm:nodemailer@6';
 
 type Row = { id: string; user_id: string; booking_id: string | null; subject: string };
 type Booking = {
@@ -23,12 +27,22 @@ type Booking = {
   mechanic_notes: string;
   final_price: number | null;
   price: number;
+  walk_in_bike?: string; // guest walk-ins have no motorcycle row
+  walk_in_plate?: string;
   motorcycles: { model: string; plate: string } | null;
 };
 
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
-const EMAIL_FROM = Deno.env.get('EMAIL_FROM') ?? 'MotoCare <onboarding@resend.dev>';
+// Pasted secrets sometimes carry spaces or quotation marks around the address.
+const RAW_GMAIL_USER = Deno.env.get('GMAIL_USER') ?? '';
+const GMAIL_USER = RAW_GMAIL_USER.trim().replace(/^["']+|["']+$/g, '').trim();
+// e.g. "yo***@gmail.com", so a failed login shows which account it tried without exposing it.
+const maskedUser = () => {
+  const [name, domain] = GMAIL_USER.split('@');
+  return `${name.slice(0, 2)}***@${domain ?? '(no @domain)'}${RAW_GMAIL_USER !== GMAIL_USER ? ', spaces/quotes removed' : ''}`;
+};
+// Google shows app passwords in groups of four; the spaces are not part of it.
+const GMAIL_APP_PASSWORD = Deno.env.get('GMAIL_APP_PASSWORD')?.replace(/\s/g, '');
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const peso = (n: number) => `PHP ${Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
@@ -40,6 +54,7 @@ function buildEmail(name: string, row: Row, b: Booking | undefined) {
   if (b) {
     lines.push(['Ticket', b.ticket], ['Service', b.service_title], ['Schedule', `${dateLabel(b.service_date)}, ${b.time_slot}`], ['Status', b.status]);
     if (b.motorcycles) lines.push(['Motorcycle', `${b.motorcycles.model} (${b.motorcycles.plate})`]);
+    else if (b.walk_in_bike) lines.push(['Motorcycle', `${b.walk_in_bike} (${b.walk_in_plate}), walk-in`]);
     if (b.status === 'Delayed' && b.delay_reason) lines.push(['Reason for delay', b.delay_reason]);
     if (b.status === 'Cancelled' && b.cancel_reason) lines.push(['Reason', b.cancel_reason]);
     if (b.status === 'Completed') {
@@ -74,8 +89,8 @@ Deno.serve(async (req) => {
   const queue = (rows ?? []) as Row[];
   if (queue.length === 0) return Response.json({ sent: 0 });
 
-  if (!RESEND_API_KEY) {
-    await Promise.all(queue.map((r) => mark(r.id, 'skipped', 'RESEND_API_KEY is not set')));
+  if (!GMAIL_USER || !GMAIL_APP_PASSWORD) {
+    await Promise.all(queue.map((r) => mark(r.id, 'skipped', 'GMAIL_USER or GMAIL_APP_PASSWORD is not set')));
     return Response.json({ sent: 0, skipped: queue.length });
   }
 
@@ -86,12 +101,19 @@ Deno.serve(async (req) => {
     bookingIds.length
       ? supabase
           .from('bookings')
-          .select('id, ticket, service_title, service_date, time_slot, status, delay_reason, cancel_reason, mechanic_notes, final_price, price, motorcycles(model, plate)')
+          .select('id, ticket, service_title, service_date, time_slot, status, delay_reason, cancel_reason, mechanic_notes, final_price, price, walk_in_bike, walk_in_plate, motorcycles(model, plate)')
           .in('id', bookingIds)
       : Promise.resolve({ data: [] }),
   ]);
   const personById = new Map((people ?? []).map((p) => [p.id, p]));
   const bookingById = new Map(((bookings ?? []) as unknown as Booking[]).map((b) => [b.id, b]));
+
+  const smtp = nodemailer.createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD },
+  });
 
   let sent = 0;
   for (const row of queue) {
@@ -102,20 +124,15 @@ Deno.serve(async (req) => {
     }
     const mail = buildEmail(person.full_name || 'there', row, row.booking_id ? bookingById.get(row.booking_id) : undefined);
     try {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: EMAIL_FROM, to: [person.email], subject: mail.subject, text: mail.text, html: mail.html }),
-      });
-      if (res.ok) {
-        sent++;
-        await mark(row.id, 'sent', null);
-      } else {
-        await mark(row.id, 'failed', `Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      }
+      await smtp.sendMail({ from: `MotoCare <${GMAIL_USER}>`, to: person.email, subject: mail.subject, text: mail.text, html: mail.html });
+      sent++;
+      await mark(row.id, 'sent', null);
     } catch (e) {
-      await mark(row.id, 'failed', String(e).slice(0, 300));
+      // Login failures: show which account was tried (masked) and the password length (an app password has 16 letters).
+      const hint = /Invalid login/.test(String(e)) ? ` [user ${maskedUser()}; password ${GMAIL_APP_PASSWORD.length} chars]` : '';
+      await mark(row.id, 'failed', (String(e).slice(0, 220) + hint).slice(0, 300));
     }
   }
+  smtp.close();
   return Response.json({ sent, total: queue.length });
 });

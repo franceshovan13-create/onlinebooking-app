@@ -1,6 +1,6 @@
 export type Status = 'Pending' | 'In Progress' | 'Delayed' | 'Completed' | 'Cancelled' | 'No-show';
 export type Role = 'customer' | 'staff' | 'mechanic';
-export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'jobs' | 'services' | 'customers';
+export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'overview' | 'jobs' | 'services' | 'customers';
 
 export type Profile = { id: string; email: string; full_name: string; role: Role; phone: string; address: string };
 export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number };
@@ -10,8 +10,8 @@ export type Day = { key: string; month: string; num: number; weekday: string };
 export type Booking = {
   id: string;
   ticket: string;
-  customer_id: string;
-  motorcycle_id: string;
+  customer_id: string | null; // null for a guest walk-in (no account)
+  motorcycle_id: string | null; // null for a guest walk-in
   service_title: string;
   price: number;
   service_date: string;
@@ -24,8 +24,15 @@ export type Booking = {
   final_odometer: number | null;
   assigned_mechanic_id: string | null;
   cancel_reason: string;
+  walk_in_name: string; // guest walk-in details ('' for registered customers)
+  walk_in_phone: string;
+  walk_in_bike: string;
+  walk_in_plate: string;
+  booked_by: string | null; // who created the booking (the customer, or staff for walk-ins)
+  reminded_at: string | null;
   created_at: string;
   updated_at: string;
+  // For guest walk-ins useAppData fills these two from the walk_in_* columns (odometer 0, no email).
   motorcycles: { model: string; plate: string; odometer: number } | null;
   profiles: { full_name: string; email: string; phone: string; address: string } | null; // the customer
   mechanic: { full_name: string } | null; // null when unassigned or not visible to this user

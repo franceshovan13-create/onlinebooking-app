@@ -1,5 +1,5 @@
 import { MONTHS, WEEKDAYS } from './constants';
-import type { Day, Status } from './types';
+import type { Booking, Day, Status } from './types';
 
 export const pad = (n: number) => String(n).padStart(2, '0');
 export const peso = (n: number) => `₱${Number(n).toLocaleString()}`;
@@ -57,3 +57,6 @@ export const normalizePhone = (raw: string): string | null => {
 
 // 09171234567 -> 0917 123 4567
 export const formatPhone = (p: string) => (p.length === 11 ? `${p.slice(0, 4)} ${p.slice(4, 7)} ${p.slice(7)}` : p);
+
+// A booking made at the front desk for a guest without an account.
+export const isWalkIn = (b: Booking) => b.customer_id === null;

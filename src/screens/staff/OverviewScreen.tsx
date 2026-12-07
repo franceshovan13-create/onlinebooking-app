@@ -1,0 +1,211 @@
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { ACTIVE_STATUSES } from '../../lib/constants';
+import { labelFromKey, peso, toDay } from '../../lib/format';
+import { dayKeyFromToday } from '../../lib/schedule';
+import type { AppCtx, Booking } from '../../lib/types';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
+import { Chip } from '../../ui/Chip';
+import { ScreenHeader } from '../../ui/ScreenHeader';
+import { Section } from '../../ui/Section';
+import { colors, radius, spacing, type } from '../../ui/theme';
+import { WalkInSheet } from './WalkInSheet';
+
+type Period = 'week' | 'month' | 'all';
+const PERIODS: { key: Period; label: string; start: () => string; text: string }[] = [
+  { key: 'week', label: '7 days', start: () => dayKeyFromToday(-6), text: 'in the last 7 days' },
+  { key: 'month', label: '30 days', start: () => dayKeyFromToday(-29), text: 'in the last 30 days' },
+  { key: 'all', label: 'All time', start: () => '', text: 'since the shop started using MotoCare' },
+];
+const TOP = 5;
+
+const amount = (b: Booking) => Number(b.final_price ?? b.price);
+// Closed bookings never change again, so updated_at is when the job was completed.
+const doneKey = (b: Booking) => toDay(new Date(b.updated_at)).key;
+const pct = (n: number, of: number) => (of === 0 ? '0%' : `${Math.round((n / of) * 100)}%`);
+
+// Staff tab: Overview. Today's workload at a glance, then revenue, services,
+// no-shows and mechanics for the chosen period. Everything is worked out from
+// the bookings already loaded (staff can read all of them).
+export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
+  const { bookings, people, go } = ctx;
+  const [period, setPeriod] = useState<Period>('week');
+  const [walkIn, setWalkIn] = useState(false);
+
+  const todayKey = toDay(new Date()).key;
+  const active = bookings.filter((b) => ACTIVE_STATUSES.includes(b.status));
+
+  // Today
+  const todays = bookings.filter((b) => b.service_date === todayKey && b.status !== 'Cancelled');
+  const working = active.filter((b) => b.status !== 'Pending');
+  const waiting = active.filter((b) => b.status === 'Pending' && b.service_date === todayKey);
+  const overdue = active.filter((b) => b.status === 'Pending' && b.service_date < todayKey);
+  const unassigned = active.filter((b) => !b.assigned_mechanic_id);
+  const earnedToday = bookings.filter((b) => b.status === 'Completed' && doneKey(b) === todayKey).reduce((sum, b) => sum + amount(b), 0);
+
+  // Chosen period
+  const p = PERIODS.find((x) => x.key === period)!;
+  const start = p.start();
+  const completed = bookings.filter((b) => b.status === 'Completed' && doneKey(b) >= start);
+  const revenue = completed.reduce((sum, b) => sum + amount(b), 0);
+  // Appointments whose day has come (in the period), to measure no-shows and cancellations.
+  const due = bookings.filter((b) => b.service_date >= start && b.service_date <= todayKey);
+  const noShows = due.filter((b) => b.status === 'No-show').length;
+  const cancelled = due.filter((b) => b.status === 'Cancelled').length;
+  const booked = bookings.filter((b) => toDay(new Date(b.created_at)).key >= start);
+  const walkIns = booked.filter((b) => !!b.booked_by && b.booked_by !== b.customer_id).length;
+
+  const byService = new Map<string, { count: number; revenue: number }>();
+  booked.forEach((b) => {
+    const row = byService.get(b.service_title) ?? { count: 0, revenue: 0 };
+    row.count += 1;
+    if (b.status === 'Completed') row.revenue += amount(b);
+    byService.set(b.service_title, row);
+  });
+  const topServices = [...byService.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, TOP);
+
+  const mechanics = people
+    .filter((m) => m.role === 'mechanic')
+    .map((m) => ({
+      name: m.full_name || m.email,
+      done: completed.filter((b) => b.assigned_mechanic_id === m.id).length,
+      open: active.filter((b) => b.assigned_mechanic_id === m.id).length,
+    }))
+    .sort((a, b) => b.done - a.done || b.open - a.open);
+
+  return (
+    <View>
+      <ScreenHeader
+        title="Overview"
+        subtitle={`Today is ${labelFromKey(todayKey)}.`}
+        right={<Button title="Walk-in" icon="add" size="sm" onPress={() => setWalkIn(true)} />}
+      />
+
+      <Section title="Today" actionLabel="Open jobs" onAction={() => go('jobs')}>
+        <View style={s.grid}>
+          <Stat label="Booked today" value={todays.length} sub={`${waiting.length} waiting to start`} />
+          <Stat label="In the shop" value={working.length} sub="In progress or delayed" />
+          <Stat label="Overdue" value={overdue.length} sub="Pending after their day" danger={overdue.length > 0} />
+          <Stat label="Unassigned" value={unassigned.length} sub="Open jobs with no mechanic" />
+        </View>
+        <View style={s.todayMoney}>
+          <Text style={s.todayLabel}>Earned today</Text>
+          <Text style={s.todayValue}>{peso(earnedToday)}</Text>
+        </View>
+      </Section>
+
+      <View style={s.chips}>
+        {PERIODS.map((x) => (
+          <Chip key={x.key} label={x.label} selected={period === x.key} onPress={() => setPeriod(x.key)} />
+        ))}
+      </View>
+
+      <View style={s.hero}>
+        <Text style={s.heroLabel}>Revenue {p.text}</Text>
+        <Text style={s.heroValue}>{peso(revenue)}</Text>
+        <View style={s.heroRow}>
+          <HeroFigure label="Jobs done" value={String(completed.length)} />
+          <HeroFigure label="Average job" value={completed.length ? peso(Math.round(revenue / completed.length)) : '-'} />
+          <HeroFigure label="Walk-ins" value={String(walkIns)} />
+        </View>
+      </View>
+
+      <Section title="Appointments">
+        <Card>
+          <Bar label="No-shows" value={noShows} max={due.length} display={`${noShows} · ${pct(noShows, due.length)}`} tone="danger" />
+          <Bar label="Cancelled" value={cancelled} max={due.length} display={`${cancelled} · ${pct(cancelled, due.length)}`} tone="muted" />
+          <Text style={s.note}>
+            Out of {due.length} appointment{due.length === 1 ? '' : 's'} {p.text}, up to today.
+          </Text>
+        </Card>
+      </Section>
+
+      <Section title="Most booked services">
+        <Card>
+          {topServices.length === 0 && <Text style={s.note}>No bookings {p.text}.</Text>}
+          {topServices.map(([title, row]) => (
+            <Bar key={title} label={title} value={row.count} max={topServices[0][1].count} display={`${row.count} · ${peso(row.revenue)}`} />
+          ))}
+          {topServices.length > 0 && <Text style={s.note}>Bookings made {p.text}, with revenue from the completed ones.</Text>}
+        </Card>
+      </Section>
+
+      <Section title="Mechanics">
+        <Card>
+          {mechanics.length === 0 && <Text style={s.note}>No mechanics yet. Make an account a mechanic on the Customers tab.</Text>}
+          {mechanics.map((m) => (
+            <Bar key={m.name} label={m.name} value={m.done} max={Math.max(...mechanics.map((x) => x.done), 1)} display={`${m.done} done · ${m.open} open`} />
+          ))}
+          {mechanics.length > 0 && <Text style={s.note}>Jobs completed {p.text}, and open jobs assigned now.</Text>}
+        </Card>
+      </Section>
+
+      {walkIn && <WalkInSheet ctx={ctx} onClose={() => setWalkIn(false)} />}
+    </View>
+  );
+}
+
+function Stat({ label, value, sub, danger }: { label: string; value: number; sub: string; danger?: boolean }) {
+  return (
+    <View style={[s.stat, danger && s.statDanger]}>
+      <Text style={s.statLabel}>{label}</Text>
+      <Text style={[s.statValue, danger && { color: colors.dangerInk }]}>{value}</Text>
+      <Text style={s.statSub}>{sub}</Text>
+    </View>
+  );
+}
+
+function HeroFigure({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={s.heroFigure}>{value}</Text>
+      <Text style={s.heroFigureLabel}>{label}</Text>
+    </View>
+  );
+}
+
+// A labelled horizontal bar; the fill is value / max of the track.
+function Bar({ label, value, max, display, tone }: { label: string; value: number; max: number; display: string; tone?: 'danger' | 'muted' }) {
+  const width = max > 0 ? Math.max((value / max) * 100, value > 0 ? 3 : 0) : 0;
+  const fill = tone === 'danger' ? colors.danger : tone === 'muted' ? colors.muted : colors.accent;
+  return (
+    <View style={s.bar} accessible accessibilityLabel={`${label}: ${display}`}>
+      <View style={s.barHead}>
+        <Text style={s.barLabel} numberOfLines={1}>
+          {label}
+        </Text>
+        <Text style={s.barValue}>{display}</Text>
+      </View>
+      <View style={s.track}>
+        <View style={[s.fill, { width: `${width}%`, backgroundColor: fill }]} />
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.smd },
+  stat: { flexBasis: '47%', flexGrow: 1, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.md },
+  statDanger: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerLine },
+  statLabel: { ...type.caption, color: colors.sub },
+  statValue: { ...type.display, marginTop: spacing.xs },
+  statSub: { ...type.caption, marginTop: 2 },
+  todayMoney: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.smd, paddingHorizontal: spacing.xs },
+  todayLabel: type.subhead,
+  todayValue: type.headline,
+  chips: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+  hero: { backgroundColor: colors.primary, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.mdl, marginBottom: spacing.lg },
+  heroLabel: { ...type.caption, color: colors.onPrimaryMuted },
+  heroValue: { ...type.hero, color: colors.onPrimary, marginTop: spacing.xs },
+  heroRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.onPrimaryLine },
+  heroFigure: { ...type.headline, color: colors.onPrimary },
+  heroFigureLabel: { ...type.caption, color: colors.onPrimaryMuted, marginTop: 2 },
+  bar: { marginBottom: spacing.smd },
+  barHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: spacing.sm, marginBottom: spacing.xs + 2 },
+  barLabel: { ...type.label, flex: 1 },
+  barValue: { ...type.caption, color: colors.sub },
+  track: { height: 8, borderRadius: radius.full, backgroundColor: colors.soft, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: radius.full },
+  note: { ...type.caption, marginTop: spacing.xs },
+});

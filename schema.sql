@@ -2,7 +2,7 @@
 -- MotoCare database schema (Supabase / Postgres 17)
 --
 -- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-07
--- after migrations 20261206120000 .. 20261207130000 were applied.
+-- after migrations 20261206120000 .. 20261207140000 were applied.
 -- Use it to rebuild the database from scratch in the Supabase SQL Editor.
 -- Day-to-day changes go in supabase/migrations/, not here.
 --
@@ -18,7 +18,7 @@
 --   SERVICE_INTERVAL_KM <-> after_booking_change() "+ 3000"
 --
 -- After running: deploy the send-notification-email Edge Function and set its
--- RESEND_API_KEY / EMAIL_FROM secrets (see section 3, notifications).
+-- GMAIL_USER / GMAIL_APP_PASSWORD secrets (see section 3, notifications).
 -- =============================================================================
 
 
@@ -26,6 +26,7 @@
 -- 0. Reset
 -- -----------------------------------------------------------------------------
 create extension if not exists pg_net with schema extensions;
+create extension if not exists pg_cron with schema pg_catalog;
 
 drop trigger if exists on_auth_user_created on auth.users;
 
@@ -48,6 +49,7 @@ drop function if exists public.after_booking_change()             cascade;
 drop function if exists public.guard_motorcycle_update()          cascade;
 drop function if exists public.ping_email_sender()                cascade;
 drop function if exists public.claim_pending_emails(integer)      cascade;
+drop function if exists public.send_appointment_reminders()       cascade;
 drop function if exists public.taken_slots()                      cascade;
 drop function if exists public.update_my_name(text)               cascade;
 drop function if exists public.update_my_contact(text, text)      cascade;
@@ -93,8 +95,8 @@ create table public.motorcycles (
 create table public.bookings (
   id                    uuid          primary key default gen_random_uuid(),
   ticket                text          not null unique default ('BK-' || upper(substr(md5(gen_random_uuid()::text), 1, 6))),
-  customer_id           uuid          not null default auth.uid() references public.profiles (id) on delete cascade,
-  motorcycle_id         uuid          not null references public.motorcycles (id) on delete cascade,
+  customer_id           uuid          default auth.uid() references public.profiles (id) on delete cascade,  -- null: guest walk-in
+  motorcycle_id         uuid          references public.motorcycles (id) on delete cascade,                 -- null: guest walk-in
   service_id            text          not null references public.services (id),
   service_title         text          not null,           -- snapshot, filled by prepare_booking()
   price                 numeric(10,2) not null,           -- snapshot, filled by prepare_booking()
@@ -109,8 +111,21 @@ create table public.bookings (
   final_odometer        integer,
   assigned_mechanic_id  uuid          references public.profiles (id) on delete set null,
   cancel_reason         text          not null default '' check (char_length(cancel_reason) <= 200),
+  -- guest walk-in details, typed in by staff ('' for registered customers)
+  walk_in_name          text          not null default '' check (char_length(walk_in_name) <= 60),
+  walk_in_phone         text          not null default '' check (walk_in_phone = '' or walk_in_phone ~ '^09[0-9]{9}$'),
+  walk_in_bike          text          not null default '' check (char_length(walk_in_bike) <= 60),
+  walk_in_plate         text          not null default '' check (char_length(walk_in_plate) <= 15),
+  booked_by             uuid          references public.profiles (id) on delete set null,  -- filled by prepare_booking()
+  reminded_at           timestamptz,                                                       -- set by send_appointment_reminders()
   created_at            timestamptz   not null default now(),
-  updated_at            timestamptz   not null default now()
+  updated_at            timestamptz   not null default now(),
+  -- a registered customer with one of their motorcycles, or a guest with their details typed in
+  constraint bookings_customer_or_walk_in check (
+    (customer_id is not null and motorcycle_id is not null)
+    or (customer_id is null and motorcycle_id is null
+        and char_length(walk_in_name) >= 2 and char_length(walk_in_bike) >= 2 and char_length(walk_in_plate) >= 3)
+  )
 );
 
 create index bookings_customer_idx   on public.bookings (customer_id);
@@ -119,6 +134,8 @@ create index bookings_motorcycle_idx on public.bookings (motorcycle_id);
 create index bookings_service_idx    on public.bookings (service_id);
 create index bookings_mechanic_idx   on public.bookings (assigned_mechanic_id);
 create index motorcycles_owner_idx   on public.motorcycles (owner_id);
+create index bookings_booked_by_idx  on public.bookings (booked_by);
+create index bookings_reminder_idx   on public.bookings (service_date) where status = 'Pending' and reminded_at is null;
 
 -- The shop takes one active job per date + time slot.
 create unique index one_active_booking_per_slot
@@ -291,17 +308,28 @@ create trigger on_auth_user_created
 
 -- BEFORE INSERT on bookings: validate and overwrite anything the client
 -- should not control (owner, price snapshot, status, staff-only fields).
+-- Customers book for themselves from tomorrow. Staff may book from today for
+-- a registered customer (one of their motorcycles) or a guest walk-in
+-- (customer_id / motorcycle_id null, details in the walk_in_* columns).
 create or replace function public.prepare_booking()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
-declare s public.services%rowtype;
+declare
+  s        public.services%rowtype;
+  uid      uuid    := auth.uid();
+  by_staff boolean;
+  phone    text;
 begin
-  new.customer_id := auth.uid();
-  if new.customer_id is null then
+  if uid is null then
     raise exception 'Not signed in';
+  end if;
+  by_staff := public.is_staff();
+
+  if not by_staff then
+    new.customer_id := uid;
   end if;
 
   select * into s from public.services where id = new.service_id and active;
@@ -309,13 +337,43 @@ begin
     raise exception 'That service is not available';
   end if;
 
-  if not exists (
-    select 1 from public.motorcycles where id = new.motorcycle_id and owner_id = new.customer_id
-  ) then
-    raise exception 'Motorcycle not found';
+  if new.customer_id is null then
+    -- Guest walk-in (staff only, since customers always get their own id above).
+    new.motorcycle_id := null;
+    new.walk_in_name  := trim(coalesce(new.walk_in_name, ''));
+    new.walk_in_bike  := trim(coalesce(new.walk_in_bike, ''));
+    new.walk_in_plate := upper(trim(coalesce(new.walk_in_plate, '')));
+    phone := public.normalize_ph_mobile(new.walk_in_phone);
+    if char_length(new.walk_in_name) < 2 or char_length(new.walk_in_name) > 60 then
+      raise exception 'Enter the customer''s name';
+    end if;
+    if char_length(new.walk_in_bike) < 2 or char_length(new.walk_in_bike) > 60 then
+      raise exception 'Enter the motorcycle model';
+    end if;
+    if char_length(new.walk_in_plate) < 3 or char_length(new.walk_in_plate) > 15 then
+      raise exception 'Enter the plate number';
+    end if;
+    if phone is null then
+      raise exception 'Enter a valid mobile number, e.g. 0917 123 4567';
+    end if;
+    new.walk_in_phone := phone;
+  else
+    if not exists (
+      select 1 from public.motorcycles where id = new.motorcycle_id and owner_id = new.customer_id
+    ) then
+      raise exception 'Motorcycle not found';
+    end if;
+    new.walk_in_name  := '';
+    new.walk_in_phone := '';
+    new.walk_in_bike  := '';
+    new.walk_in_plate := '';
   end if;
 
-  perform public.check_booking_slot(new.service_date, new.time_slot, public.shop_today() + 1);
+  perform public.check_booking_slot(
+    new.service_date,
+    new.time_slot,
+    case when by_staff then public.shop_today() else public.shop_today() + 1 end
+  );
 
   new.service_title        := s.title;
   new.price                := s.price;
@@ -326,6 +384,8 @@ begin
   new.final_price          := null;
   new.final_odometer       := null;
   new.assigned_mechanic_id := null;
+  new.booked_by            := uid;
+  new.reminded_at          := null;
   new.created_at           := now();
   new.updated_at           := now();
   return new;
@@ -344,7 +404,8 @@ create trigger bookings_prepare
 --   Delayed     -> In Progress, Completed, Cancelled
 --   Completed / Cancelled / No-show are closed.
 -- Pending bookings can be rescheduled (service_date / time_slot) by staff
--- (from today) and by the customer (from tomorrow).
+-- (from today) and by the customer (from tomorrow). A reschedule clears
+-- reminded_at so the customer is reminded again for the new day.
 create or replace function public.guard_booking_update()
 returns trigger
 language plpgsql
@@ -360,7 +421,7 @@ declare
   bike_odo   integer;
   rescheduled boolean;
 begin
-  -- SQL editor / service role: no checks.
+  -- SQL editor / service role / cron: no checks.
   if uid is null then
     new.updated_at := now();
     return new;
@@ -414,6 +475,7 @@ begin
       new.time_slot,
       case when actor = 'customer' then public.shop_today() + 1 else public.shop_today() end
     );
+    new.reminded_at := null;
   end if;
 
   if new.status is distinct from old.status then
@@ -452,6 +514,7 @@ begin
     if new.final_odometer is null then
       raise exception 'Final odometer is required to complete a job';
     end if;
+    -- Guests have no motorcycle row, so there is no reading to compare with.
     select odometer into bike_odo from public.motorcycles where id = new.motorcycle_id;
     if new.final_odometer < bike_odo then
       raise exception 'Final odometer cannot be lower than the current reading (% km)', bike_odo;
@@ -486,9 +549,10 @@ create trigger bookings_guard
 
 
 -- AFTER INSERT/UPDATE on bookings: notify the customer on status changes and
--- reschedules, the mechanic on assignment and reschedules, and every staff
--- account when the customer books, cancels or reschedules. Update the bike's
--- odometer on completion.
+-- reschedules (guests have no account, so they get nothing), the mechanic on
+-- assignment and reschedules, and every staff account when the customer
+-- books, cancels or reschedules (not for bookings staff made). Update the
+-- bike's odometer on completion.
 create or replace function public.after_booking_change()
 returns trigger
 language plpgsql
@@ -504,27 +568,29 @@ declare
   customer    text;
   staff_msg   text;
 begin
-  -- Customer
-  if tg_op = 'INSERT' or new.status is distinct from old.status then
-    insert into public.notifications (user_id, booking_id, subject)
-    values (
-      new.customer_id,
-      new.id,
-      case new.status
-        when 'Pending'     then 'Booking ' || new.ticket || ' received'
-        when 'In Progress' then 'Work on your motorcycle has started (' || new.ticket || ')'
-        when 'Delayed'     then 'Your repair is delayed (' || new.ticket || '): ' || new.delay_reason
-        when 'Completed'   then 'Your motorcycle is ready for pickup (' || new.ticket || ')'
-        when 'Cancelled'   then 'Booking ' || new.ticket || ' was cancelled'
-                                || case when new.cancel_reason <> '' then ': ' || new.cancel_reason else '' end
-        when 'No-show'     then 'You missed your appointment (' || new.ticket || '). Book again any time.'
-      end
-    );
-  end if;
+  -- Customer (guests have no account to notify)
+  if new.customer_id is not null then
+    if tg_op = 'INSERT' or new.status is distinct from old.status then
+      insert into public.notifications (user_id, booking_id, subject)
+      values (
+        new.customer_id,
+        new.id,
+        case new.status
+          when 'Pending'     then 'Booking ' || new.ticket || ' received'
+          when 'In Progress' then 'Work on your motorcycle has started (' || new.ticket || ')'
+          when 'Delayed'     then 'Your repair is delayed (' || new.ticket || '): ' || new.delay_reason
+          when 'Completed'   then 'Your motorcycle is ready for pickup (' || new.ticket || ')'
+          when 'Cancelled'   then 'Booking ' || new.ticket || ' was cancelled'
+                                  || case when new.cancel_reason <> '' then ': ' || new.cancel_reason else '' end
+          when 'No-show'     then 'You missed your appointment (' || new.ticket || '). Book again any time.'
+        end
+      );
+    end if;
 
-  if rescheduled then
-    insert into public.notifications (user_id, booking_id, subject)
-    values (new.customer_id, new.id, 'Booking ' || new.ticket || ' moved to ' || slot_label);
+    if rescheduled then
+      insert into public.notifications (user_id, booking_id, subject)
+      values (new.customer_id, new.id, 'Booking ' || new.ticket || ' moved to ' || slot_label);
+    end if;
   end if;
 
   -- Mechanic
@@ -542,8 +608,8 @@ begin
     values (new.assigned_mechanic_id, new.id, 'Job ' || new.ticket || ' moved to ' || slot_label);
   end if;
 
-  -- Front desk: only for changes the customer made
-  if tg_op = 'INSERT' or by_customer then
+  -- Front desk: only for changes the customer made themselves
+  if by_customer then
     select coalesce(nullif(full_name, ''), email) into customer from public.profiles where id = new.customer_id;
     staff_msg := case
       when tg_op = 'INSERT' then
@@ -562,7 +628,7 @@ begin
     end if;
   end if;
 
-  if tg_op = 'UPDATE' and new.status = 'Completed' and old.status <> 'Completed' then
+  if tg_op = 'UPDATE' and new.status = 'Completed' and old.status <> 'Completed' and new.motorcycle_id is not null then
     update public.motorcycles
        set odometer        = new.final_odometer,
            next_service_km = new.final_odometer + 3000
@@ -652,6 +718,37 @@ as $$
       for update skip locked
    )
   returning n.*;
+$$;
+
+-- Day-before reminders (run daily by pg_cron, section 7): notifies every
+-- customer with a pending booking tomorrow (shop time) that has not been
+-- reminded yet, so the email queue sends it too. Returns how many were queued.
+create or replace function public.send_appointment_reminders()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare sent integer;
+begin
+  with due as (
+    update public.bookings
+       set reminded_at = now()
+     where status = 'Pending'
+       and service_date = public.shop_today() + 1
+       and reminded_at is null
+       and customer_id is not null
+    returning id, customer_id, ticket, service_title, time_slot
+  ), queued as (
+    insert into public.notifications (user_id, booking_id, subject)
+    select customer_id, id,
+           'Reminder: ' || service_title || ' tomorrow at ' || time_slot || ' (' || ticket || ')'
+    from due
+    returning 1
+  )
+  select count(*) into sent from queued;
+  return sent;
+end;
 $$;
 
 
@@ -766,6 +863,8 @@ revoke execute on function public.claim_pending_emails(integer)   from public, a
 revoke execute on function public.shop_closed_weekdays()           from public, anon, authenticated;
 revoke execute on function public.check_booking_slot(date, text, date) from public, anon, authenticated;
 grant  execute on function public.claim_pending_emails(integer)   to service_role;
+revoke execute on function public.send_appointment_reminders()    from public, anon, authenticated;
+grant  execute on function public.send_appointment_reminders()    to service_role;
 grant  execute on function public.shop_closed_weekdays()           to service_role;
 grant  execute on function public.check_booking_slot(date, text, date) to service_role;
 
@@ -832,7 +931,7 @@ create policy "services staff delete" on public.services
   for delete to authenticated
   using ((select public.is_staff()));
 
--- motorcycles: owners add, read, edit and delete (if never booked) their own;
+-- motorcycles: owners (and staff, for walk-ins) add; owners read, edit and delete (if never booked) their own;
 -- staff read and edit all; mechanics read bikes of their assigned jobs.
 -- guard_motorcycle_update() limits which columns change.
 create policy "bikes read" on public.motorcycles
@@ -846,9 +945,9 @@ create policy "bikes read" on public.motorcycles
     )
   );
 
-create policy "bikes insert own" on public.motorcycles
+create policy "bikes insert" on public.motorcycles
   for insert to authenticated
-  with check (owner_id = (select auth.uid()));
+  with check (owner_id = (select auth.uid()) or (select public.is_staff()));
 
 create policy "bikes update" on public.motorcycles
   for update to authenticated
@@ -872,9 +971,9 @@ create policy "bookings read" on public.bookings
     or (select public.is_staff())
   );
 
-create policy "bookings insert own" on public.bookings
+create policy "bookings insert" on public.bookings
   for insert to authenticated
-  with check (customer_id = (select auth.uid()));
+  with check (customer_id = (select auth.uid()) or (select public.is_staff()));
 
 create policy "bookings update" on public.bookings
   for update to authenticated
@@ -910,9 +1009,13 @@ create policy "closures staff delete" on public.shop_closures
 
 
 -- -----------------------------------------------------------------------------
--- 7. Realtime (useAppData.ts subscribes to these tables)
+-- 7. Realtime (useAppData.ts subscribes to these tables) and scheduled jobs
 -- -----------------------------------------------------------------------------
 alter publication supabase_realtime add table public.bookings, public.notifications;
+
+-- Day-before reminders: 08:00 UTC = 4:00 PM in Manila. Scheduling under the
+-- same name replaces the job.
+select cron.schedule('appointment-reminders', '0 8 * * *', $$select public.send_appointment_reminders()$$);
 
 
 -- -----------------------------------------------------------------------------
