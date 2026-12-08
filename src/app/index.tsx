@@ -1,100 +1,21 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import type { Session } from '@supabase/supabase-js';
-import { logout } from '../lib/auth';
-import { supabase } from '../lib/supabase';
-import type { Profile } from '../lib/types';
-import { AppShell } from '../screens/AppShell';
-import { LoginScreen } from '../screens/LoginScreen';
-import { WelcomeScreen } from '../screens/WelcomeScreen';
-import { Button } from '../ui/Button';
-import { colors, spacing, type } from '../ui/theme';
+import { loadScheme } from '../ui/scheme';
 
 // Entry point (this is the only file Expo Router treats as a page).
-// It decides: loading -> login screen -> the app.
-export default function Root() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  // The loaded profile remembers which user it belongs to, so a stale one is never shown.
-  const [loadedProfile, setLoadedProfile] = useState<{ userId: string; profile: Profile | null; error: string } | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [welcomeDone, setWelcomeDone] = useState(false);
+//
+// The colour scheme must be settled before any screen module loads, because
+// screens build their StyleSheets from theme.ts when they are first imported.
+// So this file imports only scheme.ts, waits for the saved choice, and then
+// requires the real root (src/screens/Root.tsx).
+export default function Index() {
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthReady(true);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-    });
-    return () => listener.subscription.unsubscribe();
+    loadScheme().finally(() => setReady(true));
   }, []);
 
-  // The role comes from the database (profiles table), never from the app.
-  const userId = session?.user.id;
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    supabase
-      .from('profiles')
-      .select('id, email, full_name, role, phone, address')
-      .eq('id', userId)
-      .single()
-      .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error || !data) setLoadedProfile({ userId, profile: null, error: error?.message || 'Profile not found.' });
-        else setLoadedProfile({ userId, profile: data as Profile, error: '' });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, reloadKey]);
-
-  const current = loadedProfile && loadedProfile.userId === userId ? loadedProfile : null;
-  const profile = current?.profile ?? null;
-  const profileError = current?.error ?? '';
-
-  if (!authReady) {
-    return (
-      <SafeAreaView style={s.center}>
-        <ActivityIndicator color={colors.hint} size="large" />
-      </SafeAreaView>
-    );
-  }
-
-  // Logged-out visitors see the welcome slides first, then the login page.
-  if (!session) return welcomeDone ? <LoginScreen /> : <WelcomeScreen onDone={() => setWelcomeDone(true)} />;
-
-  if (profileError) {
-    return (
-      <SafeAreaView style={s.safe}>
-        <View style={s.errorBox}>
-          <Text style={s.title}>Could not load your account</Text>
-          <Text style={s.sub}>{profileError}</Text>
-          <Button title="Try again" size="md" block icon="refresh" onPress={() => setReloadKey((k) => k + 1)} style={{ marginBottom: spacing.smd }} />
-          <Button title="Log out" size="md" block variant="outline" icon="log-out-outline" onPress={logout} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (!profile) {
-    return (
-      <SafeAreaView style={s.center}>
-        <ActivityIndicator color={colors.hint} size="large" />
-      </SafeAreaView>
-    );
-  }
-
-  return <AppShell key={profile.id} profile={profile} onProfileUpdated={() => setReloadKey((k) => k + 1)} />;
+  if (!ready) return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Root } = require('../screens/Root') as typeof import('../screens/Root');
+  return <Root />;
 }
-
-const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  center: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center' },
-  errorBox: { flex: 1, padding: spacing.lg, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center' },
-  title: type.title,
-  sub: { ...type.subhead, marginTop: spacing.xs, marginBottom: spacing.lg },
-});

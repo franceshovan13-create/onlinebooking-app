@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
-import { TIME_SLOTS } from '../../lib/constants';
+import { ALL_SLOTS } from '../../lib/constants';
 import { digitsOnly, formatPhone, isWalkIn, labelFromKey, peso, toDay } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Booking } from '../../lib/types';
@@ -16,9 +16,13 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
 import { colors, radius, spacing, type } from '../../ui/theme';
-import { extrasTotal, itemsOf } from '../../lib/receipt';
+import { itemsOf, pendingOf, receiptTotals } from '../../lib/receipt';
+import { discountLabel, loyaltyProgress } from '../../lib/discount';
+import { JobDiscount } from './JobDiscount';
 import { RescheduleSheet } from '../shared/RescheduleSheet';
 import { JobItems } from './JobItems';
+import { JobPhotos } from '../../ui/JobPhotos';
+import { photosOf } from '../../lib/photos';
 import { WalkInSheet } from './WalkInSheet';
 
 type JobForm = { delay: string; odo: string; price: string; note: string | null; cancel: string };
@@ -29,7 +33,7 @@ type Filter = 'all' | 'today' | 'upcoming' | 'overdue' | 'unassigned';
 // Jobs board. Staff (front desk) see every open booking, assign mechanics and
 // cancel. Mechanics see only the jobs assigned to them.
 export function JobsScreen({ ctx }: { ctx: AppCtx }) {
-  const { activeBookings, people, items, isStaff, isMechanic, say, sync } = ctx;
+  const { activeBookings, people, items, photos, isStaff, isMechanic, say, sync } = ctx;
 
   const [jobForms, setJobForms] = useState<Record<string, JobForm>>({});
   const [working, setWorking] = useState(false);
@@ -61,8 +65,10 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
     ...(isStaff ? [{ key: 'unassigned' as const, label: 'Unassigned' }] : []),
   ];
 
-  const sortKey = (b: Booking) => `${b.service_date}-${String(TIME_SLOTS.indexOf(b.time_slot)).padStart(2, '0')}`;
-  const jobsSorted = [...activeBookings].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  const sortKey = (b: Booking) => `${b.service_date}-${String(ALL_SLOTS.indexOf(b.time_slot)).padStart(2, '0')}`;
+  // The job a notification was opened for comes first, outlined.
+  const focusId = ctx.focusBookingId;
+  const jobsSorted = [...activeBookings].sort((a, b) => Number(b.id === focusId) - Number(a.id === focusId) || sortKey(a).localeCompare(sortKey(b)));
   const jobsInOrder = jobsSorted.filter((b) => matches(b, filter));
 
   const getForm = (id: string): JobForm => jobForms[id] ?? EMPTY_FORM;
@@ -138,23 +144,38 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
     if (ok) say('ok', `${b.ticket} marked as no-show.`);
   };
 
+  // The price the database will charge when the final price is left blank.
+  const completionEstimate = (b: Booking) => {
+    const totals = receiptTotals(b, itemsOf(items, b.id));
+    if (b.discount_kind) return { price: totals.total, note: `after ${discountLabel(b)}` };
+    if (!isStaff) return { price: totals.total, note: b.customer_id ? 'less any loyalty reward' : '' };
+    const loyalty = loyaltyProgress(b.customer_id, ctx.bookings, ctx.settings);
+    if (!loyalty?.nextIsReward) return { price: totals.total, note: '' };
+    return { price: totals.subtotal - Math.round(totals.subtotal * loyalty.percent) / 100, note: `after the ${loyalty.percent}% loyalty reward` };
+  };
+
   const markCompleted = async (b: Booking) => {
     const f = getForm(b.id);
+    const waiting = pendingOf(itemsOf(items, b.id)).length;
+    if (waiting > 0) return say('error', `${waiting} part${waiting > 1 ? 's or labour items are' : ' or labour item is'} still waiting for the customer’s approval. ${isStaff ? 'Record their answer' : 'Ask the front desk'} or remove ${waiting > 1 ? 'them' : 'it'} first.`);
     if (!f.odo) return say('error', 'Enter the final odometer reading.');
     const odo = parseInt(f.odo, 10);
-    // Blank = the service price plus the parts and labour on the job.
-    const price = f.price.trim() === '' ? Number(b.price) + extrasTotal(itemsOf(items, b.id)) : Number(f.price);
+    // Blank = worked out by the database: services + approved parts and labour − discount.
+    const typed = f.price.trim() !== '';
+    const est = completionEstimate(b);
+    const price = typed ? Number(f.price) : est.price;
     if (!Number.isFinite(price) || price < 0) return say('error', 'Enter a valid final price.');
+    const priceText = typed ? peso(price) : `${peso(price)}${est.note ? ` (${est.note})` : ''}`;
     const sure = await confirmAction(
       'Complete this job?',
-      `${b.ticket}: final odometer ${odo.toLocaleString()} km, final price ${peso(price)}. The customer will be told the motorcycle is ready. This cannot be undone.`,
+      `${b.ticket}: final odometer ${odo.toLocaleString()} km, final price ${priceText}. The customer will be told the motorcycle is ready. This cannot be undone.`,
       'Mark completed'
     );
     if (!sure) return;
     const ok = await update(b.id, {
       status: 'Completed',
       final_odometer: odo,
-      final_price: price,
+      final_price: typed ? price : null,
       mechanic_notes: (f.note ?? b.mechanic_notes).trim(),
     });
     if (ok) {
@@ -190,8 +211,9 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
         const noteValue = form.note ?? b.mechanic_notes;
         const noteDirty = form.note !== null && form.note.trim() !== b.mechanic_notes;
         const open = b.status === 'In Progress' || b.status === 'Delayed';
+        const waiting = pendingOf(itemsOf(items, b.id)).length;
         return (
-          <Card key={b.id} style={{ marginBottom: spacing.md }}>
+          <Card key={b.id} style={[{ marginBottom: spacing.md }, b.id === focusId && f.focused]}>
             <View style={f.head}>
               <Text style={f.when}>
                 {labelFromKey(b.service_date)} · {b.time_slot}
@@ -214,6 +236,12 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                 sub={isWalkIn(b) ? undefined : `${b.motorcycles?.odometer.toLocaleString() ?? 0} km`}
               />
               <Meta icon="pricetag-outline" text={`Est. ${peso(b.price)}`} sub={b.ticket} />
+              <Meta
+                icon="chatbubbles-outline"
+                text="Messages"
+                sub={isWalkIn(b) ? 'Notes between the front desk and the mechanic' : 'Chat with the customer about this job'}
+                onPress={() => ctx.openThread(b.id)}
+              />
             </View>
 
             {isOverdue(b) && (
@@ -226,6 +254,14 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
             )}
             {b.status === 'Delayed' && <Banner type="warning" title="Delayed" text={b.delay_reason} style={f.banner} />}
             {!!b.notes && <Banner type="info" title="Customer notes" text={b.notes} style={f.banner} />}
+            {waiting > 0 && (
+              <Banner
+                type="warning"
+                title="Waiting for approval"
+                text={`${waiting} extra item${waiting > 1 ? 's' : ''} need${waiting > 1 ? '' : 's'} the customer’s OK before the job can be completed.`}
+                style={f.banner}
+              />
+            )}
 
             {isStaff && (
               <>
@@ -259,7 +295,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                         {m.full_name}
                         {m.role === 'staff' ? ' (staff)' : ''}
                       </Text>
-                      {current && <Ionicons name="checkmark" size={18} color={colors.primary} />}
+                      {current && <Ionicons name="checkmark" size={18} color={colors.accentInk} />}
                     </Pressable>
                   );
                 })}
@@ -303,6 +339,16 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
               </Panel>
             )}
 
+            {(isStaff || !!b.discount_kind) && (
+              <Panel title="Discount" hint="One per job">
+                <JobDiscount booking={b} items={itemsOf(items, b.id)} ctx={ctx} />
+              </Panel>
+            )}
+
+            <Panel title="Photos" hint={isWalkIn(b) ? 'Kept with the job' : 'Visible to the customer'}>
+              <JobPhotos booking={b} photos={photosOf(photos, b.id)} items={itemsOf(items, b.id)} ctx={ctx} />
+            </Panel>
+
             {b.status === 'In Progress' && (
               <Panel title="Report a delay">
                 <TextField placeholder="e.g. Waiting for parts" accessibilityLabel="Delay reason" value={form.delay} onChangeText={(t) => setField(b.id, 'delay', t)} maxLength={120} />
@@ -323,7 +369,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                   />
                   <TextField
                     label="Final price (₱)"
-                    placeholder={String(Number(b.price) + extrasTotal(itemsOf(items, b.id)))}
+                    placeholder={String(completionEstimate(b).price)}
                     value={form.price}
                     onChangeText={(t) => setField(b.id, 'price', t.replace(/[^0-9.]/g, ''))}
                     keyboardType="numeric"
@@ -408,6 +454,7 @@ function Panel({ title, hint, children }: { title: string; hint?: string; childr
 }
 
 const f = StyleSheet.create({
+  focused: { borderColor: colors.accentInk, borderWidth: 2 },
   chipScroll: { marginHorizontal: -spacing.mdl, marginBottom: spacing.md },
   chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.mdl },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },

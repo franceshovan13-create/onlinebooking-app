@@ -12,6 +12,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { Section } from '../../ui/Section';
 import { TextField } from '../../ui/TextField';
 import { spacing, type } from '../../ui/theme';
+import { t } from '../../lib/i18n';
 
 // Customer tab: Garage (register motorcycles)
 export function GarageScreen({ ctx }: { ctx: AppCtx }) {
@@ -29,27 +30,27 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
     if (!editing || working) return;
     const model = editing.model.trim();
     const plate = editing.plate.trim().toUpperCase();
-    if (model.length < 2) return say('error', 'Enter the motorcycle model.');
-    if (plate.length < 3) return say('error', 'Enter the plate number.');
+    if (model.length < 2) return say('error', t('Enter the motorcycle model.'));
+    if (plate.length < 3) return say('error', t('Enter the plate number.'));
     setWorking(true);
     const { error } = await supabase.from('motorcycles').update({ model, plate }).eq('id', editing.id);
     setWorking(false);
-    if (error) return say('error', error.code === '23505' ? 'That plate number is already registered.' : error.message);
+    if (error) return say('error', error.code === '23505' ? t('That plate number is already registered.') : error.message);
     setEditing(null);
-    say('ok', 'Motorcycle updated.');
+    say('ok', t('Motorcycle updated.'));
     await sync();
   };
 
   const removeBike = async (bike: Motorcycle) => {
     if (working) return;
-    const sure = await confirmAction('Remove this motorcycle?', `${bike.model} (${bike.plate}) will be removed from your garage.`, 'Remove', true);
+    const sure = await confirmAction(t('Remove this motorcycle?'), t('{bike} will be removed from your garage.', { bike: `${bike.model} (${bike.plate})` }), t('Remove'), true);
     if (!sure) return;
     setWorking(true);
     const { error, count } = await supabase.from('motorcycles').delete({ count: 'exact' }).eq('id', bike.id);
     setWorking(false);
     if (error) return say('error', error.message);
-    if (!count) return say('error', 'This motorcycle has bookings, so it is kept for your service history.');
-    say('ok', 'Motorcycle removed.');
+    if (!count) return say('error', t('This motorcycle has bookings, so it is kept for your service history.'));
+    say('ok', t('Motorcycle removed.'));
     await sync();
   };
 
@@ -57,9 +58,9 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
     if (working) return;
     const model = bikeModel.trim();
     const plate = bikePlate.trim().toUpperCase();
-    if (model.length < 2) return say('error', 'Enter the motorcycle model.');
-    if (plate.length < 3) return say('error', 'Enter the plate number.');
-    if (!bikeOdo) return say('error', 'Enter the current odometer reading.');
+    if (model.length < 2) return say('error', t('Enter the motorcycle model.'));
+    if (plate.length < 3) return say('error', t('Enter the plate number.'));
+    if (!bikeOdo) return say('error', t('Enter the current odometer reading.'));
     const odo = parseInt(bikeOdo, 10);
 
     setWorking(true);
@@ -69,66 +70,66 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
     setWorking(false);
 
     if (error) {
-      say('error', error.code === '23505' ? 'That plate number is already registered.' : error.message);
+      say('error', error.code === '23505' ? t('That plate number is already registered.') : error.message);
       return;
     }
     setBikeModel('');
     setBikePlate('');
     setBikeOdo('');
-    say('ok', 'Motorcycle added.');
+    say('ok', t('Motorcycle added.'));
     await sync();
   };
 
   return (
     <View>
-      <ScreenHeader title="My garage" subtitle="Register your motorcycles to book services for them." />
+      <ScreenHeader title={t('My garage')} subtitle={t('Register your motorcycles to book services for them.')} />
 
       {bikes.map((bike) =>
         editing?.id === bike.id ? (
           <Card key={bike.id}>
-            <Text style={g.cardTitle}>Edit motorcycle</Text>
-            <TextField label="Model" value={editing.model} onChangeText={(t) => setEditing({ ...editing, model: t })} maxLength={60} />
+            <Text style={g.cardTitle}>{t('Edit motorcycle')}</Text>
+            <TextField label={t('Model')} value={editing.model} onChangeText={(t) => setEditing({ ...editing, model: t })} maxLength={60} />
             <TextField
-              label="Plate number"
+              label={t('Plate number')}
               value={editing.plate}
               onChangeText={(t) => setEditing({ ...editing, plate: t })}
               autoCapitalize="characters"
               maxLength={15}
             />
-            <Text style={g.helper}>The odometer is updated by the shop after each service.</Text>
+            <Text style={g.helper}>{t('Update the odometer from the Home screen. The shop also records it after each service.')}</Text>
             <ButtonRow style={{ marginTop: 0 }}>
-              <Button title="Save" disabled={working} onPress={saveEdit} />
-              <Button title="Cancel" variant="outline" onPress={() => setEditing(null)} />
+              <Button title={t('Save')} disabled={working} onPress={saveEdit} />
+              <Button title={t('Cancel')} variant="outline" onPress={() => setEditing(null)} />
             </ButtonRow>
           </Card>
         ) : (
           <BikeCard key={bike.id} bike={bike}>
             <ButtonRow>
               <Button
-                title="Edit details"
+                title={t('Edit details')}
                 variant="outline"
                 icon="create-outline"
                 disabled={working}
                 onPress={() => setEditing({ id: bike.id, model: bike.model, plate: bike.plate })}
               />
-              {!hasBookings(bike.id) && <Button title="Remove" variant="dangerOutline" icon="trash-outline" disabled={working} onPress={() => removeBike(bike)} />}
+              {!hasBookings(bike.id) && <Button title={t('Remove')} variant="dangerOutline" icon="trash-outline" disabled={working} onPress={() => removeBike(bike)} />}
             </ButtonRow>
           </BikeCard>
         )
       )}
 
-      <Section title="Add a motorcycle" style={{ marginTop: spacing.sm }}>
+      <Section title={t('Add a motorcycle')} style={{ marginTop: spacing.sm }}>
       <Card>
-        <TextField label="Model" placeholder="e.g. 2022 Yamaha MT-07" value={bikeModel} onChangeText={setBikeModel} maxLength={60} />
-        <TextField label="Plate number" placeholder="e.g. ABC 1234" value={bikePlate} onChangeText={setBikePlate} autoCapitalize="characters" maxLength={15} />
+        <TextField label={t('Model')} placeholder={t('e.g. 2022 Yamaha MT-07')} value={bikeModel} onChangeText={setBikeModel} maxLength={60} />
+        <TextField label={t('Plate number')} placeholder={t('e.g. ABC 1234')} value={bikePlate} onChangeText={setBikePlate} autoCapitalize="characters" maxLength={15} />
         <TextField
-          label="Current odometer (km)"
-          placeholder="e.g. 14820"
+          label={t('Current odometer (km)')}
+          placeholder={t('e.g. 14820')}
           value={bikeOdo}
           onChangeText={(t) => setBikeOdo(digitsOnly(t).slice(0, 7))}
           keyboardType="numeric"
         />
-        <Button title="Save motorcycle" icon="add" size="md" block loading={working} onPress={addBike} />
+        <Button title={t('Save motorcycle')} icon="add" size="md" block loading={working} onPress={addBike} />
       </Card>
       </Section>
     </View>

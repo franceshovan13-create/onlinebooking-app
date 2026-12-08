@@ -3,7 +3,8 @@ import type { ComponentProps } from 'react';
 import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-native';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radius, spacing, type } from './theme';
+import { colors, radius, shadows, spacing, type } from './theme';
+import { t } from '../lib/i18n';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -42,7 +43,7 @@ export function TextField({ label, hint, icon, secure, style, inputStyle, multil
           style={[s.input, multiline && s.multiline, inputStyle]}
         />
         {secure && (
-          <Pressable onPress={() => setHidden((h) => !h)} hitSlop={10} accessibilityRole="button" accessibilityLabel={hidden ? 'Show password' : 'Hide password'}>
+          <Pressable onPress={() => setHidden((h) => !h)} hitSlop={10} accessibilityRole="button" accessibilityLabel={hidden ? t('Show password') : t('Hide password')}>
             <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.hint} />
           </Pressable>
         )}
@@ -67,7 +68,7 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.smd,
   },
   boxMultiline: { alignItems: 'flex-start' },
-  boxFocused: { borderColor: colors.primary },
+  boxFocused: { borderColor: colors.brand, boxShadow: shadows.focus },
   icon: { marginRight: spacing.sm },
   // outlineStyle removes the browser focus ring on web; the border shows focus instead
   input: { flex: 1, paddingVertical: spacing.smd - 1, fontSize: 15, color: colors.ink, ...({ outlineStyle: 'none' } as object) },

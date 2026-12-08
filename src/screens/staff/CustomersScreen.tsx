@@ -133,7 +133,7 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
               accessibilityState={{ expanded: open }}
               style={({ pressed }) => [c.personRow, pressed && { backgroundColor: colors.pressed }]}
             >
-              <Avatar name={p.full_name} size={40} />
+              <Avatar name={p.full_name} path={p.avatar_path} size={40} />
               <View style={{ flex: 1 }}>
                 <View style={c.nameRow}>
                   <Text style={c.name} numberOfLines={1}>
@@ -261,7 +261,7 @@ const c = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   name: { ...type.bodyStrong, flexShrink: 1 },
   roleTag: { paddingHorizontal: spacing.sm, paddingVertical: 1, borderRadius: radius.full, backgroundColor: colors.primarySoft },
-  roleText: { ...type.caption, color: colors.primary, fontWeight: '600' },
+  roleText: { ...type.caption, color: colors.accentInk, fontWeight: '600' },
   email: { ...type.subhead, fontSize: 13, marginTop: 1 },
   bikes: { ...type.caption, marginTop: 2 },
   expanded: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
