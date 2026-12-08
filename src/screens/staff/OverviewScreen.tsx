@@ -12,6 +12,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { Stars } from '../../ui/Stars';
 import { Section } from '../../ui/Section';
 import { colors, radius, spacing, type } from '../../ui/theme';
+import { SalesReportSheet } from './SalesReportSheet';
 import { WalkInSheet } from './WalkInSheet';
 
 type Period = 'week' | 'month' | 'all';
@@ -34,6 +35,7 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
   const { bookings, people, reviews, go } = ctx;
   const [period, setPeriod] = useState<Period>('week');
   const [walkIn, setWalkIn] = useState(false);
+  const [report, setReport] = useState(false);
 
   const todayKey = toDay(new Date()).key;
   const active = bookings.filter((b) => ACTIVE_STATUSES.includes(b.status));
@@ -131,6 +133,7 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
           <HeroFigure label="Walk-ins" value={String(walkIns)} />
         </View>
       </View>
+      <Button title="Monthly sales report" icon="document-text-outline" variant="secondary" size="md" block onPress={() => setReport(true)} style={s.reportButton} />
 
       <Section title="Appointments">
         <Card>
@@ -199,6 +202,7 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
       </Section>
 
       {walkIn && <WalkInSheet ctx={ctx} onClose={() => setWalkIn(false)} />}
+      {report && <SalesReportSheet ctx={ctx} onClose={() => setReport(false)} />}
     </View>
   );
 }
@@ -252,7 +256,8 @@ const s = StyleSheet.create({
   todayLabel: type.subhead,
   todayValue: type.headline,
   chips: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
-  hero: { backgroundColor: colors.dark, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.mdl, marginBottom: spacing.lg },
+  hero: { backgroundColor: colors.dark, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.mdl, marginBottom: spacing.smd },
+  reportButton: { marginBottom: spacing.lg },
   heroLabel: { ...type.caption, color: colors.onPrimaryMuted },
   heroValue: { ...type.hero, color: colors.onPrimary, marginTop: spacing.xs },
   heroRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.onPrimaryLine },

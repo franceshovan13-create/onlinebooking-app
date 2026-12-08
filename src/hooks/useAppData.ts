@@ -21,6 +21,9 @@ type FetchResult = { [K in keyof Lists]: Lists[K] | null } & { error: string };
 
 const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], settings: { slot_capacity: 1 }, loaded: false, loadError: '' };
 
+// How long to wait after a live change before re-fetching (changes in that window are batched).
+const LIVE_DEBOUNCE_MS = 400;
+
 // bookings link to profiles twice (customer + mechanic), so name the foreign key.
 const BOOKING_SELECT =
   '*, motorcycles(model, plate, odometer), profiles:profiles!bookings_customer_id_fkey(full_name, email, phone, address), mechanic:profiles!bookings_assigned_mechanic_id_fkey(full_name)';
@@ -105,21 +108,29 @@ export function useAppData(me: Profile) {
   // (closed days have no live feed; they refresh with everything else)
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () =>
       fetchAll(me).then((r) => {
         if (active) setData((prev) => merge(prev, r));
       });
+    // One change usually arrives as a burst (a booking update plus the
+    // notifications its trigger writes), so wait for it to settle and fetch once.
+    const refreshSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, LIVE_DEBOUNCE_MS);
+    };
 
     refresh();
     const channel = supabase
       .channel('motocare-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_items' }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_reviews' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, refreshSoon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, refreshSoon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_items' }, refreshSoon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_reviews' }, refreshSoon)
       .subscribe();
     return () => {
       active = false;
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
   }, [me]);

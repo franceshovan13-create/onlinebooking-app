@@ -9,11 +9,14 @@ type Props = {
   onClose: () => void;
   notices: Notice[];
   freshIds: string[]; // unread when the panel was opened; shown with a tint
+  canOpen: (n: Notice) => boolean; // whether the notice's booking can be shown
+  onOpen: (n: Notice) => void; // shows the booking the notice is about
 };
 
 // Notification list that opens from the bell. Unread and read rows use the
 // same ListRow, so icons and text line up; unread rows only add a tint.
-export function NotificationsPanel({ visible, onClose, notices, freshIds }: Props) {
+// Tapping a notice about a booking opens that booking.
+export function NotificationsPanel({ visible, onClose, notices, freshIds, canOpen, onOpen }: Props) {
   return (
     <Sheet visible={visible} title="Notifications" onClose={onClose}>
       {notices.length === 0 ? (
@@ -27,6 +30,7 @@ export function NotificationsPanel({ visible, onClose, notices, freshIds }: Prop
               title={n.subject}
               meta={fmtDateTime(n.created_at)}
               highlight={freshIds.includes(n.id)}
+              onPress={canOpen(n) ? () => onOpen(n) : undefined}
             />
           ))}
         </ListGroup>

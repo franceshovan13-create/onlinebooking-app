@@ -63,13 +63,14 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
           onAction={() => go('book')}
         />
       ) : (
-        activeBookings.map((b) => {
+        // the booking a notification was opened for comes first, outlined
+        [...activeBookings].sort((a, b) => Number(b.id === ctx.focusBookingId) - Number(a.id === ctx.focusBookingId)).map((b) => {
           const lastNotice = notices.find((n) => n.booking_id === b.id);
           const steps = getSteps(b.status);
           const extras = itemsOf(items, b.id);
           const waiting = pendingOf(extras);
           return (
-            <Card key={b.id} style={{ marginBottom: spacing.md }}>
+            <Card key={b.id} style={[{ marginBottom: spacing.md }, b.id === ctx.focusBookingId && s.focused]}>
               <View style={s.head}>
                 <Text style={s.ticket}>{b.ticket}</Text>
                 <StatusBadge status={b.status} />
@@ -157,6 +158,7 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
 }
 
 const s = StyleSheet.create({
+  focused: { borderColor: colors.accentInk, borderWidth: 2 },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   ticket: { ...type.caption, fontWeight: '600', letterSpacing: 0.5 },
   title: { ...type.title, fontSize: 18, marginTop: spacing.sm },

@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "onlinebooking-app",
-    "slug": "onlinebooking-app",
+    "name": "MotoCare",
+    "slug": "motocare",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "onlinebookingapp",
-    "userInterfaceStyle": "automatic",
+    "scheme": "motocare",
+    "userInterfaceStyle": "light",
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#0D1612",
