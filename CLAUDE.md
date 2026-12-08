@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-See [AGENTS.md](AGENTS.md) for Expo-specific rules (Expo SDK 57 — check versioned docs before touching Expo/RN APIs, use `npx expo install` for packages, never hand-edit `ios/`/`android/`).
+See [AGENTS.md](AGENTS.md) for Expo-specific rules (Expo SDK 58 — check versioned docs before touching Expo/RN APIs, use `npx expo install` for packages, never hand-edit `ios/`/`android/`).
 
 ## Project
 

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
 import { ALL_SLOTS, CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, MAX_SERVICES } from '../../lib/constants';
@@ -68,7 +69,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   const [step, setStep] = useState(0);
   // which way the last step change went: content drifts in from the right going forward, from the left going back
   const [dir, setDir] = useState<0 | 1 | -1>(0);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   // the only motorcycle is selected automatically
   const selBike = pickedBike ?? (bikes.length === 1 ? bikes[0].id : null);

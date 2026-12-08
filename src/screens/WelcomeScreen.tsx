@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import type { LayoutChangeEvent } from 'react-native';
+import type { LayoutChangeEvent, ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Pressable, StatusBar, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
@@ -117,7 +117,7 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
   const heroHeight = Math.max(120, screenHeight - sheetHeight - headerHeight);
   const emblem = Math.round(Math.max(104, Math.min(heroHeight * 0.62, 184)));
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [index, setIndex] = useState(0);
   const last = index === SLIDES.length - 1;
 
