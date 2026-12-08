@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { labelFromKey, peso } from '../../lib/format';
+import { isPaid } from '../../lib/receipt';
 import type { AppCtx } from '../../lib/types';
+import { Chip } from '../../ui/Chip';
 import { EmptyState } from '../../ui/EmptyState';
 import { ListGroup, ListRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
@@ -14,7 +16,9 @@ import { HistoryDetail } from './HistoryDetail';
 export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
   const { isStaff, isMechanic, closedBookings, reviews } = ctx;
   const isWorker = isStaff || isMechanic;
-  const list = closedBookings;
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const unpaid = closedBookings.filter((b) => b.status === 'Completed' && !isPaid(b));
+  const list = isStaff && unpaidOnly ? unpaid : closedBookings;
 
   const [openId, setOpenId] = useState<string | null>(null);
   const opened = openId ? (list.find((b) => b.id === openId) ?? null) : null;
@@ -26,8 +30,19 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
         subtitle={isWorker ? 'Completed, cancelled and missed bookings.' : 'Your completed, cancelled and missed bookings.'}
       />
 
+      {isStaff && (
+        <View style={s.chips}>
+          <Chip label="All" selected={!unpaidOnly} onPress={() => setUnpaidOnly(false)} />
+          <Chip label="Unpaid" count={unpaid.length} selected={unpaidOnly} onPress={() => setUnpaidOnly(true)} />
+        </View>
+      )}
+
       {list.length === 0 ? (
-        <EmptyState icon="receipt-outline" title="Nothing here yet" text="Finished repairs will show up here." />
+        unpaidOnly && isStaff ? (
+          <EmptyState icon="wallet-outline" title="Everything is paid" text="Completed jobs that haven’t been paid will show up here." />
+        ) : (
+          <EmptyState icon="receipt-outline" title="Nothing here yet" text="Finished repairs will show up here." />
+        )
       ) : (
         <ListGroup>
           {list.map((b) => {
@@ -42,7 +57,9 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
                 b.status === 'Completed' ? (
                   <View style={s.right}>
                     <Text style={s.price}>{peso(b.final_price ?? b.price)}</Text>
-                    {review ? (
+                    {isWorker && !isPaid(b) ? (
+                      <Text style={s.unpaid}>Unpaid</Text>
+                    ) : review ? (
                       <View style={s.stars}>
                         <Stars value={review.rating} size={12} />
                       </View>
@@ -72,7 +89,9 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
 const s = StyleSheet.create({
   right: { alignItems: 'flex-end' },
   price: type.bodyStrong,
+  chips: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
   done: { ...type.caption, color: colors.successInk, marginTop: spacing.xs / 2 },
+  unpaid: { ...type.caption, color: colors.warning, fontWeight: '600', marginTop: spacing.xs / 2 },
   rate: { ...type.caption, color: colors.accentInk, fontWeight: '600', marginTop: spacing.xs / 2 },
   stars: { marginTop: spacing.xs },
 });

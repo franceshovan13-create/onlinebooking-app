@@ -35,6 +35,9 @@ export type Booking = {
   walk_in_plate: string;
   booked_by: string | null; // who created the booking (the customer, or staff for walk-ins)
   reminded_at: string | null;
+  payment_method: PaymentMethod | ''; // '' = not paid yet; recorded by staff once the job is completed
+  paid_at: string | null; // set by the database with payment_method
+  paid_by: string | null;
   created_at: string;
   updated_at: string;
   // For guest walk-ins useAppData fills these two from the walk_in_* columns (odometer 0, no email).
@@ -43,8 +46,25 @@ export type Booking = {
   mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
 };
 
+export type PaymentMethod = 'cash' | 'gcash' | 'card' | 'other';
+
 // An extra part or labour line on a job (on top of the booked service price).
-export type BookingItem = { id: string; booking_id: string; kind: 'part' | 'labour'; description: string; qty: number; unit_price: number; added_by: string | null; created_at: string };
+// On a registered customer's job it waits for the customer's approval; only
+// approved items count towards the total.
+export type Approval = 'pending' | 'approved' | 'declined';
+export type BookingItem = {
+  id: string;
+  booking_id: string;
+  kind: 'part' | 'labour';
+  description: string;
+  qty: number;
+  unit_price: number;
+  approval: Approval;
+  decided_at: string | null;
+  decided_by: string | null;
+  added_by: string | null;
+  created_at: string;
+};
 // A customer's rating of a completed booking (one per booking, cannot be edited).
 export type Review = { booking_id: string; customer_id: string; rating: number; comment: string; created_at: string };
 

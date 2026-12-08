@@ -3,16 +3,17 @@ import type { ReactNode } from 'react';
 import { Modal, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fmtDateTime, formatPhone, isWalkIn, labelFromKey, peso } from '../../lib/format';
-import { itemLabel, itemsOf, lineTotal, receiptTotals, shareReceipt } from '../../lib/receipt';
+import { confirmAction } from '../../lib/confirm';
+import { approvedOf, isPaid, itemLabel, itemsOf, lineTotal, PAYMENT_METHODS, paymentLabel, receiptTotals, shareReceipt } from '../../lib/receipt';
 import { supabase } from '../../lib/supabase';
-import type { AppCtx, Booking, Notice } from '../../lib/types';
+import type { AppCtx, Booking, Notice, PaymentMethod } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
-import { Button } from '../../ui/Button';
+import { Button, ButtonRow } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { IconButton } from '../../ui/IconButton';
 import { InfoRow } from '../../ui/List';
 import { Stars, ratingLabel } from '../../ui/Stars';
-import { StatusBadge } from '../../ui/StatusBadge';
+import { Badge, StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
 import { colors, radius, spacing, type } from '../../ui/theme';
 
@@ -54,6 +55,8 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
   const extras = b ? itemsOf(ctx.items, b.id) : [];
   const totals = b ? receiptTotals(b, extras) : { subtotal: 0, total: 0, adjustment: 0 };
   const finalPrice = totals.total;
+  const paid = b ? isPaid(b) : false;
+  const totalLabel = paid ? 'Total paid' : 'Amount due';
   const review = b ? ctx.reviews.find((r) => r.booking_id === b.id) : undefined;
 
   // Kept with the booking it belongs to, so it doesn't show on the next one opened.
@@ -97,7 +100,10 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
                   {labelFromKey(b.service_date)} · {b.time_slot}
                 </Text>
                 <View style={s.totalRow}>
-                  <Text style={s.totalLabel}>{completed ? 'Total paid' : 'Not charged'}</Text>
+                  <View style={s.totalLeft}>
+                    <Text style={s.totalLabel}>{completed ? totalLabel : 'Not charged'}</Text>
+                    {completed && <Badge label={paid ? `Paid · ${paymentLabel(b.payment_method)}` : 'Unpaid'} color={paid ? colors.successInk : colors.warning} />}
+                  </View>
                   <Text style={[s.total, !completed && { color: colors.hint }]}>{peso(completed ? finalPrice : 0)}</Text>
                 </View>
               </View>
@@ -136,15 +142,16 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
                     {b.services.map((sv) => (
                       <InfoRow key={sv.id} label={sv.title} value={peso(sv.price)} />
                     ))}
-                    {extras.map((i) => (
+                    {approvedOf(extras).map((i) => (
                       <InfoRow key={i.id} label={itemLabel(i)} value={peso(lineTotal(i))} />
                     ))}
-                    {(extras.length > 0 || totals.adjustment !== 0) && <InfoRow label="Subtotal" value={peso(totals.subtotal)} />}
+                    {(approvedOf(extras).length > 0 || totals.adjustment !== 0) && <InfoRow label="Subtotal" value={peso(totals.subtotal)} />}
                     {totals.adjustment !== 0 && (
                       <InfoRow label={totals.adjustment < 0 ? 'Discount' : 'Adjustment'} value={`${totals.adjustment < 0 ? '−' : '+'}${peso(Math.abs(totals.adjustment))}`} />
                     )}
-                    <InfoRow label="Total paid" value={peso(totals.total)} strong />
+                    <InfoRow label={totalLabel} value={peso(totals.total)} strong />
                   </Block>
+                  <Payment booking={b} ctx={ctx} />
                   {!!shareError && <Banner type="error" text={shareError} style={{ marginBottom: spacing.smd }} />}
                   <Button title="Save or share receipt" icon="share-outline" variant="outline" size="md" block loading={sharing} onPress={share} style={{ marginBottom: spacing.mdl }} />
                 </>
@@ -203,6 +210,51 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
   );
 }
 
+// Payment on a completed job. Staff record how it was paid (or undo a
+// mistake); everyone else sees whether it has been paid.
+function Payment({ booking, ctx }: { booking: Booking; ctx: AppCtx }) {
+  const [working, setWorking] = useState(false);
+  const paid = isPaid(booking);
+
+  const save = async (method: PaymentMethod | '') => {
+    if (working) return;
+    const amount = peso(booking.final_price ?? booking.price);
+    const sure = method
+      ? await confirmAction('Record payment?', `${booking.ticket}: ${amount} paid by ${paymentLabel(method)}.${booking.customer_id ? ' The customer will get a confirmation.' : ''}`, 'Record payment')
+      : await confirmAction('Mark as unpaid?', `${booking.ticket} will show as not paid yet. Use this only to fix a mistake.`, 'Mark unpaid', true);
+    if (!sure) return;
+    setWorking(true);
+    const { error } = await supabase.from('bookings').update({ payment_method: method }).eq('id', booking.id);
+    setWorking(false);
+    if (error) return ctx.say('error', error.message);
+    ctx.say('ok', method ? `Payment for ${booking.ticket} recorded.` : `${booking.ticket} marked as unpaid.`);
+    await ctx.sync();
+  };
+
+  return (
+    <Block title="Payment">
+      <InfoRow label="Status" value={paid ? 'Paid' : 'Not paid yet'} strong={!paid} />
+      {paid && booking.payment_method !== 'other' && <InfoRow label="Method" value={paymentLabel(booking.payment_method)} />}
+      {paid && booking.paid_at && <InfoRow label="Paid on" value={fmtDateTime(booking.paid_at)} />}
+      {ctx.isStaff && !paid && (
+        <View style={s.payPanel}>
+          <Text style={s.payHint}>Record the payment when the customer pays:</Text>
+          <ButtonRow style={{ marginTop: 0 }}>
+            {PAYMENT_METHODS.map((m) => (
+              <Button key={m.key} title={m.label} size="sm" variant={m.key === 'cash' ? 'primary' : 'outline'} disabled={working} onPress={() => save(m.key)} />
+            ))}
+          </ButtonRow>
+        </View>
+      )}
+      {ctx.isStaff && paid && (
+        <View style={s.payPanel}>
+          <Button title="Mark as unpaid" size="sm" variant="dangerOutline" disabled={working} onPress={() => save('')} />
+        </View>
+      )}
+    </Block>
+  );
+}
+
 // Customer: rate a completed service once (1-5 stars and an optional comment).
 function RateService({ booking, ctx }: { booking: Booking; ctx: AppCtx }) {
   const [rating, setRating] = useState(0);
@@ -247,7 +299,10 @@ const s = StyleSheet.create({
   heroTitle: { ...type.display, marginTop: spacing.sm },
   heroSub: { ...type.subhead, marginTop: spacing.xs },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: spacing.mdl, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  totalLeft: { gap: spacing.xs },
   totalLabel: { ...type.subhead },
+  payPanel: { paddingVertical: spacing.sm, gap: spacing.sm },
+  payHint: type.caption,
   total: { ...type.hero, fontSize: 28, lineHeight: 34 },
   block: { marginBottom: spacing.mdl },
   blockTitle: { ...type.overline, marginBottom: spacing.sm },

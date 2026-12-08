@@ -16,7 +16,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
 import { colors, radius, spacing, type } from '../../ui/theme';
-import { extrasTotal, itemsOf } from '../../lib/receipt';
+import { extrasTotal, itemsOf, pendingOf } from '../../lib/receipt';
 import { RescheduleSheet } from '../shared/RescheduleSheet';
 import { JobItems } from './JobItems';
 import { WalkInSheet } from './WalkInSheet';
@@ -140,9 +140,11 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
 
   const markCompleted = async (b: Booking) => {
     const f = getForm(b.id);
+    const waiting = pendingOf(itemsOf(items, b.id)).length;
+    if (waiting > 0) return say('error', `${waiting} part${waiting > 1 ? 's or labour items are' : ' or labour item is'} still waiting for the customer’s approval. ${isStaff ? 'Record their answer' : 'Ask the front desk'} or remove ${waiting > 1 ? 'them' : 'it'} first.`);
     if (!f.odo) return say('error', 'Enter the final odometer reading.');
     const odo = parseInt(f.odo, 10);
-    // Blank = the service price plus the parts and labour on the job.
+    // Blank = the service price plus the approved parts and labour on the job.
     const price = f.price.trim() === '' ? Number(b.price) + extrasTotal(itemsOf(items, b.id)) : Number(f.price);
     if (!Number.isFinite(price) || price < 0) return say('error', 'Enter a valid final price.');
     const sure = await confirmAction(
@@ -190,6 +192,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
         const noteValue = form.note ?? b.mechanic_notes;
         const noteDirty = form.note !== null && form.note.trim() !== b.mechanic_notes;
         const open = b.status === 'In Progress' || b.status === 'Delayed';
+        const waiting = pendingOf(itemsOf(items, b.id)).length;
         return (
           <Card key={b.id} style={{ marginBottom: spacing.md }}>
             <View style={f.head}>
@@ -226,6 +229,14 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
             )}
             {b.status === 'Delayed' && <Banner type="warning" title="Delayed" text={b.delay_reason} style={f.banner} />}
             {!!b.notes && <Banner type="info" title="Customer notes" text={b.notes} style={f.banner} />}
+            {waiting > 0 && (
+              <Banner
+                type="warning"
+                title="Waiting for approval"
+                text={`${waiting} extra item${waiting > 1 ? 's' : ''} need${waiting > 1 ? '' : 's'} the customer’s OK before the job can be completed.`}
+                style={f.banner}
+              />
+            )}
 
             {isStaff && (
               <>

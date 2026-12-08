@@ -3,21 +3,34 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { colors } from '../ui/theme';
 import { fmtDateTime, formatPhone, labelFromKey } from './format';
-import type { Booking, BookingItem, Review } from './types';
+import type { Booking, BookingItem, PaymentMethod, Review } from './types';
 
-// The receipt is the booked services' prices plus any parts and labour added on
-// the job. A completed job's final price may differ (discount or extra
-// charge); the difference shows as an adjustment.
+// The receipt is the booked services' prices plus the approved parts and
+// labour added on the job (pending and declined items don't count). A
+// completed job's final price may differ (discount or extra charge); the
+// difference shows as an adjustment.
 
 export const itemsOf = (items: BookingItem[], bookingId: string) => items.filter((i) => i.booking_id === bookingId);
+export const approvedOf = (list: BookingItem[]) => list.filter((i) => i.approval === 'approved');
+export const pendingOf = (list: BookingItem[]) => list.filter((i) => i.approval === 'pending');
 export const lineTotal = (i: BookingItem) => i.qty * Number(i.unit_price);
-export const extrasTotal = (list: BookingItem[]) => list.reduce((sum, i) => sum + lineTotal(i), 0);
+// Approved items only.
+export const extrasTotal = (list: BookingItem[]) => approvedOf(list).reduce((sum, i) => sum + lineTotal(i), 0);
+export const pendingTotal = (list: BookingItem[]) => pendingOf(list).reduce((sum, i) => sum + lineTotal(i), 0);
 
 export function receiptTotals(b: Booking, list: BookingItem[]) {
   const subtotal = Number(b.price) + extrasTotal(list);
   const total = b.status === 'Completed' ? Number(b.final_price ?? b.price) : subtotal;
   return { subtotal, total, adjustment: total - subtotal };
 }
+
+export const PAYMENT_METHODS: { key: Exclude<PaymentMethod, 'other'>; label: string }[] = [
+  { key: 'cash', label: 'Cash' },
+  { key: 'gcash', label: 'GCash' },
+  { key: 'card', label: 'Card' },
+];
+export const paymentLabel = (m: Booking['payment_method']) => (m === 'cash' ? 'Cash' : m === 'gcash' ? 'GCash' : m === 'card' ? 'Card' : m === 'other' ? 'Paid' : 'Unpaid');
+export const isPaid = (b: Booking) => b.payment_method !== '';
 
 // "2 × Oil filter", or just the name for a single item.
 export const itemLabel = (i: BookingItem) => (i.qty > 1 ? `${i.qty} × ${i.description}` : i.description);
@@ -31,14 +44,16 @@ export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
   const row = (label: string, value: string, opts: { strong?: boolean; sub?: string } = {}) =>
     `<tr${opts.strong ? ' class="strong"' : ''}><td>${esc(label)}${opts.sub ? `<div class="sub">${esc(opts.sub)}</div>` : ''}</td><td class="num">${esc(value)}</td></tr>`;
 
+  const approved = approvedOf(list);
+  const paid = isPaid(b);
   const lines = [
     ...b.services.map((sv) => row(sv.title, money(Number(sv.price)), { sub: 'Service' })),
-    ...list.map((i) => row(itemLabel(i), money(lineTotal(i)), { sub: `${i.kind === 'part' ? 'Part' : 'Labour'}${i.qty > 1 ? ` · ${money(Number(i.unit_price))} each` : ''}` })),
+    ...approved.map((i) => row(itemLabel(i), money(lineTotal(i)), { sub: `${i.kind === 'part' ? 'Part' : 'Labour'}${i.qty > 1 ? ` · ${money(Number(i.unit_price))} each` : ''}` })),
   ];
   const totals = [
-    ...(list.length > 0 || adjustment !== 0 ? [row('Subtotal', money(subtotal))] : []),
+    ...(approved.length > 0 || adjustment !== 0 ? [row('Subtotal', money(subtotal))] : []),
     ...(adjustment !== 0 ? [row(adjustment < 0 ? 'Discount' : 'Adjustment', `${adjustment < 0 ? '−' : '+'}${money(Math.abs(adjustment))}`)] : []),
-    row('Total paid', money(total), { strong: true }),
+    row(paid ? 'Total paid' : 'Amount due', money(total), { strong: true }),
   ];
   const info = [
     ['Ticket', b.ticket],
@@ -49,6 +64,7 @@ export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
     ['Motorcycle', `${b.motorcycles?.model ?? '-'} (${b.motorcycles?.plate ?? '-'})`],
     ...(b.final_odometer !== null ? [['Odometer', `${b.final_odometer.toLocaleString()} km`]] : []),
     ...(b.mechanic ? [['Mechanic', b.mechanic.full_name]] : []),
+    ['Payment', paid ? `${paymentLabel(b.payment_method)}${b.paid_at ? `, ${fmtDateTime(b.paid_at)}` : ''}` : 'Not paid yet'],
   ];
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${esc(b.ticket)}</title>
@@ -70,7 +86,7 @@ export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
   .foot { margin-top: 28px; font-size: 11px; color: ${colors.hint}; text-align: center; }
 </style></head><body><div class="wrap">
   <div class="brand">MOTOCARE · C-19 MOTOR SHOP</div>
-  <h1>Official receipt</h1>
+  <h1>${paid ? 'Official receipt' : 'Statement of account'}</h1>
   <p class="muted">${esc(b.ticket)} · ${esc(fmtDateTime(b.updated_at))}</p>
   <table class="info">${info.map(([k, v]) => row(k, v)).join('')}</table>
   <table>${lines.join('')}${totals.join('')}</table>

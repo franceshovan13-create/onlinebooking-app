@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ACTIVE_STATUSES } from '../../lib/constants';
 import { labelFromKey, peso, toDay } from '../../lib/format';
+import { isPaid } from '../../lib/receipt';
 import { dayKeyFromToday } from '../../lib/schedule';
 import type { AppCtx, Booking } from '../../lib/types';
 import { Button } from '../../ui/Button';
@@ -43,6 +44,8 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
   const waiting = active.filter((b) => b.status === 'Pending' && b.service_date === todayKey);
   const overdue = active.filter((b) => b.status === 'Pending' && b.service_date < todayKey);
   const unassigned = active.filter((b) => !b.assigned_mechanic_id);
+  const unpaid = bookings.filter((b) => b.status === 'Completed' && !isPaid(b));
+  const unpaidTotal = unpaid.reduce((sum, b) => sum + amount(b), 0);
   const earnedToday = bookings.filter((b) => b.status === 'Completed' && doneKey(b) === todayKey).reduce((sum, b) => sum + amount(b), 0);
 
   // Chosen period
@@ -105,6 +108,12 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
           <Text style={s.todayLabel}>Earned today</Text>
           <Text style={s.todayValue}>{peso(earnedToday)}</Text>
         </View>
+        {unpaid.length > 0 && (
+          <Pressable style={s.todayMoney} onPress={() => go('history')} accessibilityRole="button" accessibilityLabel={`Awaiting payment: ${unpaid.length} jobs, ${peso(unpaidTotal)}. Open history.`}>
+            <Text style={s.todayLabel}>Awaiting payment · {unpaid.length} job{unpaid.length > 1 ? 's' : ''}</Text>
+            <Text style={[s.todayValue, { color: colors.warning }]}>{peso(unpaidTotal)}</Text>
+          </Pressable>
+        )}
       </Section>
 
       <View style={s.chips}>

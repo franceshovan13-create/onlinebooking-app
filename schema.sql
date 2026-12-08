@@ -55,6 +55,7 @@ drop function if exists public.ping_email_sender()                cascade;
 drop function if exists public.claim_pending_emails(integer)      cascade;
 drop function if exists public.send_appointment_reminders()       cascade;
 drop function if exists public.guard_booking_item()               cascade;
+drop function if exists public.after_booking_item()               cascade;
 drop function if exists public.prepare_review()                   cascade;
 drop function if exists public.after_review()                     cascade;
 drop function if exists public.taken_slots()                      cascade;
@@ -127,6 +128,9 @@ create table public.bookings (
   walk_in_plate         text          not null default '' check (char_length(walk_in_plate) <= 15),
   booked_by             uuid          references public.profiles (id) on delete set null,  -- filled by prepare_booking()
   reminded_at           timestamptz,                                                       -- set by send_appointment_reminders()
+  payment_method        text          not null default '' check (payment_method in ('', 'cash', 'gcash', 'card', 'other')),  -- '' = unpaid
+  paid_at               timestamptz,                                                       -- set by guard_booking_update()
+  paid_by               uuid          references public.profiles (id) on delete set null,  -- set by guard_booking_update()
   created_at            timestamptz   not null default now(),
   updated_at            timestamptz   not null default now(),
   -- a registered customer with one of their motorcycles, or a guest with their details typed in
@@ -134,7 +138,8 @@ create table public.bookings (
     (customer_id is not null and motorcycle_id is not null)
     or (customer_id is null and motorcycle_id is null
         and char_length(walk_in_name) >= 2 and char_length(walk_in_bike) >= 2 and char_length(walk_in_plate) >= 3)
-  )
+  ),
+  constraint bookings_payment_consistent check ((payment_method = '') = (paid_at is null))
 );
 
 create index bookings_customer_idx   on public.bookings (customer_id);
@@ -143,6 +148,8 @@ create index bookings_motorcycle_idx on public.bookings (motorcycle_id);
 create index bookings_service_idx    on public.bookings (service_id);
 create index bookings_mechanic_idx   on public.bookings (assigned_mechanic_id);
 create index motorcycles_owner_idx   on public.motorcycles (owner_id);
+create index bookings_paid_by_idx    on public.bookings (paid_by);
+create index bookings_unpaid_idx     on public.bookings (service_date) where status = 'Completed' and payment_method = '';
 create index bookings_booked_by_idx  on public.bookings (booked_by);
 create index bookings_reminder_idx   on public.bookings (service_date) where status = 'Pending' and reminded_at is null;
 
@@ -198,12 +205,16 @@ create table public.booking_items (
   description text          not null check (char_length(description) between 2 and 80),
   qty         integer       not null default 1 check (qty between 1 and 99),
   unit_price  numeric(10,2) not null check (unit_price >= 0 and unit_price <= 100000),
+  approval    text          not null default 'pending' check (approval in ('pending', 'approved', 'declined')),  -- set by guard_booking_item()
+  decided_at  timestamptz,                                                     -- set by guard_booking_item()
+  decided_by  uuid          references public.profiles (id) on delete set null,  -- set by guard_booking_item()
   added_by    uuid          references public.profiles (id) on delete set null,  -- filled by guard_booking_item()
   created_at  timestamptz   not null default now()
 );
 
 create index booking_items_booking_idx  on public.booking_items (booking_id, created_at);
 create index booking_items_added_by_idx on public.booking_items (added_by);
+create index booking_items_decided_by_idx on public.booking_items (decided_by);
 
 -- One rating per completed booking, written once by its customer
 -- (prepare_review()); after_review() notifies staff and the mechanic.
@@ -536,13 +547,14 @@ security definer
 set search_path = public
 as $$
 declare
-  uid        uuid := auth.uid();
-  my_role    text;
-  actor      text;
-  allowed    text[];
-  changed    text[];
-  bike_odo   integer;
+  uid         uuid := auth.uid();
+  my_role     text;
+  actor       text;
+  allowed     text[];
+  changed     text[];
+  bike_odo    integer;
   rescheduled boolean;
+  waiting     integer;
 begin
   -- SQL editor / service role / cron: no checks.
   if uid is null then
@@ -555,7 +567,7 @@ begin
   if my_role = 'staff' then
     actor   := 'staff';
     allowed := array['status', 'delay_reason', 'cancel_reason', 'mechanic_notes', 'final_price', 'final_odometer',
-                     'assigned_mechanic_id', 'service_date', 'time_slot'];
+                     'assigned_mechanic_id', 'service_date', 'time_slot', 'payment_method'];
   elsif my_role = 'mechanic' and old.assigned_mechanic_id = uid then
     actor   := 'mechanic';
     allowed := array['status', 'delay_reason', 'mechanic_notes', 'final_price', 'final_odometer'];
@@ -577,6 +589,25 @@ begin
   if not changed <@ allowed then
     raise exception 'Not allowed to change: %',
       array_to_string(array(select unnest(changed) except select unnest(allowed)), ', ');
+  end if;
+
+  -- Payments (staff only, by the allowed list): recorded on a completed job,
+  -- on their own. updated_at is left alone because it is the completion time.
+  if 'payment_method' = any(changed) then
+    if changed <> array['payment_method'] then
+      raise exception 'Record the payment on its own';
+    end if;
+    if old.status <> 'Completed' then
+      raise exception 'Payments are recorded once the job is completed';
+    end if;
+    if new.payment_method = '' then
+      new.paid_at := null;
+      new.paid_by := null;
+    elsif old.payment_method = '' then
+      new.paid_at := now();
+      new.paid_by := uid;
+    end if;
+    return new;
   end if;
 
   if old.status in ('Completed', 'Cancelled', 'No-show') then
@@ -642,8 +673,13 @@ begin
     if new.final_odometer < bike_odo then
       raise exception 'Final odometer cannot be lower than the current reading (% km)', bike_odo;
     end if;
+    select count(*) into waiting from public.booking_items where booking_id = new.id and approval = 'pending';
+    if waiting > 0 then
+      raise exception '% item(s) still waiting for the customer''s approval. Record their answer or remove the items first.', waiting;
+    end if;
     if new.final_price is null then
-      new.final_price := new.price;
+      new.final_price := new.price + coalesce(
+        (select sum(qty * unit_price) from public.booking_items where booking_id = new.id and approval = 'approved'), 0);
     end if;
     if new.final_price < 0 then
       raise exception 'Final price cannot be negative';
@@ -713,6 +749,17 @@ begin
     if rescheduled then
       insert into public.notifications (user_id, booking_id, subject)
       values (new.customer_id, new.id, 'Booking ' || new.ticket || ' moved to ' || slot_label);
+    end if;
+
+    if tg_op = 'UPDATE' and old.payment_method = '' and new.payment_method <> '' then
+      insert into public.notifications (user_id, booking_id, subject)
+      values (
+        new.customer_id,
+        new.id,
+        'Payment received for ' || new.ticket || ': ₱' || to_char(coalesce(new.final_price, new.price), 'FM999,999,990.00')
+          || case new.payment_method when 'cash' then ' (cash)' when 'gcash' then ' (GCash)' when 'card' then ' (card)' else '' end
+          || '. Thank you!'
+      );
     end if;
   end if;
 
@@ -891,8 +938,9 @@ security definer
 set search_path = public
 as $$
 declare
-  uid uuid := auth.uid();
-  b   public.bookings%rowtype;
+  uid       uuid := auth.uid();
+  b         public.bookings%rowtype;
+  is_worker boolean;
 begin
   -- SQL editor / service role: no checks.
   if uid is null then
@@ -907,9 +955,30 @@ begin
   if not found then
     raise exception 'Booking not found';
   end if;
-  if not (public.is_staff() or b.assigned_mechanic_id = uid) then
-    raise exception 'Only the front desk or the assigned mechanic can change parts and labour';
+  is_worker := public.is_staff() or b.assigned_mechanic_id = uid;
+
+  if not is_worker then
+    -- The booking's customer answering an approval request: approval only, once.
+    if tg_op <> 'UPDATE' or b.customer_id is distinct from uid then
+      raise exception 'Only the front desk or the assigned mechanic can change parts and labour';
+    end if;
+    if b.status in ('Completed', 'Cancelled', 'No-show') then
+      raise exception 'This job is already closed';
+    end if;
+    if (to_jsonb(new) - 'approval') is distinct from (to_jsonb(old) - 'approval') then
+      raise exception 'You can only approve or decline an item';
+    end if;
+    if old.approval <> 'pending' then
+      raise exception 'You have already answered for this item';
+    end if;
+    if new.approval not in ('approved', 'declined') then
+      raise exception 'Approve or decline the item';
+    end if;
+    new.decided_at := now();
+    new.decided_by := uid;
+    return new;
   end if;
+
   if b.status in ('Completed', 'Cancelled', 'No-show') then
     raise exception 'This job is already closed';
   end if;
@@ -926,6 +995,34 @@ begin
     new.added_by   := old.added_by;
     new.created_at := old.created_at;
   end if;
+
+  if b.customer_id is null then
+    -- Guest walk-in: agreed at the counter.
+    new.approval := 'approved';
+  elsif tg_op = 'INSERT' then
+    -- Staff may record that the customer agreed in person; anything else waits.
+    if not (public.is_staff() and new.approval = 'approved') then
+      new.approval := 'pending';
+    end if;
+  elsif new.approval is distinct from old.approval then
+    if not public.is_staff() then
+      raise exception 'Only the front desk can answer for the customer';
+    end if;
+  elsif (new.kind, new.description, new.qty, new.unit_price) is distinct from (old.kind, old.description, old.qty, old.unit_price) then
+    -- Changed after the customer saw it: ask again.
+    new.approval := 'pending';
+  end if;
+
+  if new.approval = 'pending' then
+    new.decided_at := null;
+    new.decided_by := null;
+  elsif tg_op = 'INSERT' or new.approval is distinct from old.approval then
+    new.decided_at := now();
+    new.decided_by := uid;
+  else
+    new.decided_at := old.decided_at;
+    new.decided_by := old.decided_by;
+  end if;
   return new;
 end;
 $$;
@@ -933,6 +1030,47 @@ $$;
 create trigger booking_items_guard
   before insert or update or delete on public.booking_items
   for each row execute function public.guard_booking_item();
+
+-- AFTER INSERT/UPDATE on booking_items: ask the customer when an item needs
+-- their approval, and tell staff and the mechanic when the customer answers.
+create or replace function public.after_booking_item()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  b        public.bookings%rowtype;
+  customer text;
+  label    text := case when new.qty > 1 then new.qty || ' × ' else '' end || new.description
+                   || ' (₱' || to_char(new.qty * new.unit_price, 'FM999,999,990.00') || ')';
+begin
+  select * into b from public.bookings where id = new.booking_id;
+  if b.customer_id is null then
+    return null;
+  end if;
+
+  if new.approval = 'pending'
+     and (tg_op = 'INSERT' or old.approval <> 'pending'
+          or (new.kind, new.description, new.qty, new.unit_price) is distinct from (old.kind, old.description, old.qty, old.unit_price)) then
+    insert into public.notifications (user_id, booking_id, subject)
+    values (b.customer_id, b.id, 'Approval needed on ' || b.ticket || ': ' || label || '. Open Status to approve or decline.');
+  end if;
+
+  if tg_op = 'UPDATE' and old.approval = 'pending' and new.approval <> 'pending' and new.decided_by = b.customer_id then
+    select coalesce(nullif(full_name, ''), email) into customer from public.profiles where id = b.customer_id;
+    insert into public.notifications (user_id, booking_id, subject)
+    select p.id, b.id, customer || ' ' || new.approval || ' ' || label || ' on ' || b.ticket
+    from public.profiles p
+    where (p.role = 'staff' or p.id = b.assigned_mechanic_id) and p.id <> b.customer_id;
+  end if;
+  return null;
+end;
+$$;
+
+create trigger booking_items_after
+  after insert or update on public.booking_items
+  for each row execute function public.after_booking_item();
 
 -- BEFORE INSERT on booking_reviews: the booking's own customer, once it is
 -- completed. The primary key allows one review per booking.
@@ -1135,6 +1273,7 @@ grant  execute on function public.set_user_role(uuid, text)       to authenticat
 grant  execute on function public.normalize_ph_mobile(text)       to authenticated, service_role;
 
 revoke execute on function public.guard_booking_item()            from public, anon, authenticated;
+revoke execute on function public.after_booking_item()            from public, anon, authenticated;
 revoke execute on function public.prepare_review()                from public, anon, authenticated;
 revoke execute on function public.after_review()                  from public, anon, authenticated;
 revoke execute on function public.enforce_slot_capacity()         from public, anon, authenticated;
@@ -1304,17 +1443,21 @@ create policy "items insert" on public.booking_items
                where b.id = booking_items.booking_id and b.assigned_mechanic_id = (select auth.uid()))
   );
 
+-- The booking's customer may update too: guard_booking_item() limits that to
+-- answering an approval request.
 create policy "items update" on public.booking_items
   for update to authenticated
   using (
     (select public.is_staff())
     or exists (select 1 from public.bookings b
-               where b.id = booking_items.booking_id and b.assigned_mechanic_id = (select auth.uid()))
+               where b.id = booking_items.booking_id
+                 and (b.assigned_mechanic_id = (select auth.uid()) or b.customer_id = (select auth.uid())))
   )
   with check (
     (select public.is_staff())
     or exists (select 1 from public.bookings b
-               where b.id = booking_items.booking_id and b.assigned_mechanic_id = (select auth.uid()))
+               where b.id = booking_items.booking_id
+                 and (b.assigned_mechanic_id = (select auth.uid()) or b.customer_id = (select auth.uid())))
   );
 
 create policy "items delete" on public.booking_items
