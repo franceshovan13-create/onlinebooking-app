@@ -3,7 +3,8 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
-import { logout } from '../lib/auth';
+import { completeWebOAuth, logout } from '../lib/auth';
+import { loadLang, t, useLang } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 import type { Profile } from '../lib/types';
 import { AppShell } from '../screens/AppShell';
@@ -22,12 +23,20 @@ export default function Root() {
   const [loadedProfile, setLoadedProfile] = useState<{ userId: string; profile: Profile | null; error: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [welcomeDone, setWelcomeDone] = useState(false);
+  const [oauthError, setOauthError] = useState('');
+  // Changing the language remounts the app below, so every screen shows it.
+  const lang = useLang();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthReady(true);
-    });
+    loadLang();
+    // Web: finish a Google sign-in first (the tokens are in the address bar).
+    completeWebOAuth()
+      .catch((e: unknown) => setOauthError(e instanceof Error ? e.message : String(e)))
+      .then(() => supabase.auth.getSession())
+      .then(({ data }) => {
+        setSession(data.session);
+        setAuthReady(true);
+      });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
     });
@@ -41,7 +50,7 @@ export default function Root() {
     let cancelled = false;
     supabase
       .from('profiles')
-      .select('id, email, full_name, role, phone, address')
+      .select('id, email, full_name, role, phone, address, avatar_path')
       .eq('id', userId)
       .single()
       .then(({ data, error }) => {
@@ -69,8 +78,8 @@ export default function Root() {
   // Logged-out visitors see the welcome slides first, then the login page.
   if (!session) {
     return (
-      <Animated.View key={welcomeDone ? 'login' : 'welcome'} entering={fadeScreen} style={s.phase}>
-        {welcomeDone ? <LoginScreen /> : <WelcomeScreen onDone={() => setWelcomeDone(true)} />}
+      <Animated.View key={`${welcomeDone || oauthError ? 'login' : 'welcome'}-${lang}`} entering={fadeScreen} style={s.phase}>
+        {welcomeDone || oauthError ? <LoginScreen initialError={oauthError} /> : <WelcomeScreen onDone={() => setWelcomeDone(true)} />}
       </Animated.View>
     );
   }
@@ -79,10 +88,10 @@ export default function Root() {
     return (
       <SafeAreaView style={s.safe}>
         <View style={s.errorBox}>
-          <Text style={s.title}>Could not load your account</Text>
+          <Text style={s.title}>{t('Could not load your account')}</Text>
           <Text style={s.sub}>{profileError}</Text>
-          <Button title="Try again" size="md" block icon="refresh" onPress={() => setReloadKey((k) => k + 1)} style={{ marginBottom: spacing.smd }} />
-          <Button title="Log out" size="md" block variant="outline" icon="log-out-outline" onPress={logout} />
+          <Button title={t('Try again')} size="md" block icon="refresh" onPress={() => setReloadKey((k) => k + 1)} style={{ marginBottom: spacing.smd }} />
+          <Button title={t('Log out')} size="md" block variant="outline" icon="log-out-outline" onPress={logout} />
         </View>
       </SafeAreaView>
     );
@@ -97,7 +106,7 @@ export default function Root() {
   }
 
   return (
-    <Animated.View key={profile.id} entering={fadeScreen} style={s.phase}>
+    <Animated.View key={`${profile.id}-${lang}`} entering={fadeScreen} style={s.phase}>
       <AppShell profile={profile} onProfileUpdated={() => setReloadKey((k) => k + 1)} />
     </Animated.View>
   );

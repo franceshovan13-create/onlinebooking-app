@@ -4,6 +4,7 @@ import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../hooks/useAppData';
 import { ACTIVE_STATUSES, CLOSED_STATUSES, DEV_VIEW_SWITCH } from '../lib/constants';
+import { t } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 import type { AppCtx, Flash, Notice, Profile, Screen } from '../lib/types';
 import { AppHeader } from '../ui/AppHeader';
@@ -19,6 +20,7 @@ import { GarageScreen } from './customer/GarageScreen';
 import { HomeScreen } from './customer/HomeScreen';
 import { StatusScreen } from './customer/StatusScreen';
 import { HistoryScreen } from './shared/HistoryScreen';
+import { MessageThread } from './shared/MessageThread';
 import { JobsScreen } from './staff/JobsScreen';
 import { OverviewScreen } from './staff/OverviewScreen';
 import { CustomersScreen } from './staff/CustomersScreen';
@@ -45,8 +47,10 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   // the screen each time, so the same booking can be opened again.
   const [focusBookingId, setFocusBookingId] = useState<string | null>(null);
   const [navKey, setNavKey] = useState(0);
+  // Booking whose conversation is open.
+  const [threadId, setThreadId] = useState<string | null>(null);
 
-  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, settings, loaded, loadError, sync } = useAppData(profile);
+  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, waitlist, settings, loaded, loadError, sync } = useAppData(profile);
   const banner: Flash | null = flash ?? (loadError ? { type: 'error', text: loadError } : null);
 
   const say = useCallback((type: 'error' | 'ok', text: string) => setFlash({ type, text }), []);
@@ -98,6 +102,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     settings,
     items,
     reviews,
+    waitlist,
     activeBookings: bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)),
     completedBookings: bookings.filter((b) => b.status === 'Completed'),
     closedBookings: bookings.filter((b) => CLOSED_STATUSES.includes(b.status)),
@@ -105,6 +110,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     say,
     go,
     openNotices: openBell,
+    openThread: setThreadId,
     bookServiceId,
     focusBookingId,
   };
@@ -113,37 +119,46 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
   // A notification opens its booking: finished jobs in History (full details),
   // open ones on the Status tab (customers) or the Jobs board (staff, mechanics).
+  // A message opens the conversation; a waitlist notice opens Book.
   const bookingOf = (n: Notice) => (n.booking_id ? bookings.find((b) => b.id === n.booking_id) : undefined);
+  const canOpenNotice = (n: Notice) => (n.kind === 'waitlist' ? isCustomer : !!bookingOf(n));
   const openNotice = (n: Notice) => {
+    if (n.kind === 'waitlist') {
+      setShowNotices(false);
+      go('book');
+      return;
+    }
     const b = bookingOf(n);
     if (!b) return;
     setShowNotices(false);
     const target: Screen = CLOSED_STATUSES.includes(b.status) ? 'history' : isWorker ? 'jobs' : 'track';
-    // iOS can't present the booking's page while the notifications sheet is still sliding away.
-    const open = () => go(target, { bookingId: b.id });
-    if (Platform.OS === 'ios' && target === 'history') setTimeout(open, 450);
+    // A message opens only the conversation (one full page at a time).
+    const open = () => (n.kind === 'message' ? setThreadId(b.id) : go(target, { bookingId: b.id }));
+    // iOS can't present another page while the notifications sheet is still sliding away.
+    if (Platform.OS === 'ios' && (target === 'history' || n.kind === 'message')) setTimeout(open, 450);
     else open();
   };
+  const threadBooking = threadId ? bookings.find((b) => b.id === threadId) : undefined;
 
   const tabs: Tab[] = isStaff
     ? [
-        { key: 'overview', label: 'Overview', icon: 'stats-chart', iconOff: 'stats-chart-outline' },
-        { key: 'jobs', label: 'Jobs', icon: 'clipboard', iconOff: 'clipboard-outline' },
-        { key: 'customers', label: 'Customers', icon: 'people', iconOff: 'people-outline' },
-        { key: 'history', label: 'History', icon: 'receipt', iconOff: 'receipt-outline' },
-        { key: 'services', label: 'Services', icon: 'pricetags', iconOff: 'pricetags-outline' },
+        { key: 'overview', label: t('Overview'), icon: 'stats-chart', iconOff: 'stats-chart-outline' },
+        { key: 'jobs', label: t('Jobs'), icon: 'clipboard', iconOff: 'clipboard-outline' },
+        { key: 'customers', label: t('Customers'), icon: 'people', iconOff: 'people-outline' },
+        { key: 'history', label: t('History'), icon: 'receipt', iconOff: 'receipt-outline' },
+        { key: 'services', label: t('Services'), icon: 'pricetags', iconOff: 'pricetags-outline' },
       ]
     : isMechanic
     ? [
-        { key: 'jobs', label: 'My jobs', icon: 'construct', iconOff: 'construct-outline' },
-        { key: 'history', label: 'History', icon: 'receipt', iconOff: 'receipt-outline' },
+        { key: 'jobs', label: t('My jobs'), icon: 'construct', iconOff: 'construct-outline' },
+        { key: 'history', label: t('History'), icon: 'receipt', iconOff: 'receipt-outline' },
       ]
     : [
-        { key: 'home', label: 'Home', icon: 'home', iconOff: 'home-outline' },
-        { key: 'track', label: 'Status', icon: 'pulse', iconOff: 'pulse-outline' },
-        { key: 'book', label: 'Book', icon: 'add', iconOff: 'add', primary: true },
-        { key: 'history', label: 'History', icon: 'receipt', iconOff: 'receipt-outline' },
-        { key: 'garage', label: 'Garage', icon: 'bicycle', iconOff: 'bicycle-outline' },
+        { key: 'home', label: t('Home'), icon: 'home', iconOff: 'home-outline' },
+        { key: 'track', label: t('Status'), icon: 'pulse', iconOff: 'pulse-outline' },
+        { key: 'book', label: t('Book'), icon: 'add', iconOff: 'add', primary: true },
+        { key: 'history', label: t('History'), icon: 'receipt', iconOff: 'receipt-outline' },
+        { key: 'garage', label: t('Garage'), icon: 'bicycle', iconOff: 'bicycle-outline' },
       ];
 
   return (
@@ -152,7 +167,8 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
       <AppHeader
         name={profile.full_name}
-        tag={isStaff ? 'Staff' : isMechanic ? 'Mechanic' : undefined}
+        avatarPath={profile.avatar_path}
+        tag={isStaff ? t('Staff') : isMechanic ? t('Mechanic') : undefined}
         showBell
         unread={unread}
         onBell={openBell}
@@ -190,7 +206,9 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
       <TabBar tabs={tabs} active={screen} onSelect={go} />
 
-      <NotificationsPanel visible={showNotices} onClose={() => setShowNotices(false)} notices={notices} freshIds={freshIds} canOpen={(n) => !!bookingOf(n)} onOpen={openNotice} />
+      <NotificationsPanel visible={showNotices} onClose={() => setShowNotices(false)} notices={notices} freshIds={freshIds} canOpen={canOpenNotice} onOpen={openNotice} />
+
+      {threadBooking && <MessageThread booking={threadBooking} ctx={ctx} onClose={() => setThreadId(null)} />}
 
       {/* mounted only while open, so the form starts fresh each time */}
       {showProfile && (

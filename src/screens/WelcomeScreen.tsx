@@ -9,6 +9,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Button } from '../ui/Button';
 import { colors, motion, radius, spacing, type } from '../ui/theme';
+import { t } from '../lib/i18n';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -83,11 +84,11 @@ function Slide({ slide, i, scrollX, pageWidth, heroHeight, emblem }: { slide: Sl
       </View>
 
       <Animated.View style={[s.copy, copyStyle]}>
-        <Text style={s.tag}>{slide.tag}</Text>
+        <Text style={s.tag}>{t(slide.tag)}</Text>
         <Text style={s.title} accessibilityRole="header">
-          {slide.title}
+          {t(slide.title)}
         </Text>
-        <Text style={s.text}>{slide.text}</Text>
+        <Text style={s.text}>{t(slide.text)}</Text>
       </Animated.View>
     </View>
   );
@@ -153,13 +154,13 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
             <View style={s.brandTile}>
               <Image source={require('../../assets/images/logo-dark.png')} style={s.brandLogo} resizeMode="contain" />
             </View>
-            <Text style={s.brand}>MotoCare</Text>
+            <Text style={s.brand}>{t('MotoCare')}</Text>
           </View>
           {/* the slot stays when Skip is hidden, so the bar keeps its height on the last slide */}
           <View style={s.skipSlot}>
             {!last && (
-              <Pressable onPress={onDone} hitSlop={10} accessibilityRole="button" accessibilityLabel="Skip introduction">
-                {({ pressed }) => <Text style={[s.skip, pressed && { opacity: 0.6 }]}>Skip</Text>}
+              <Pressable onPress={onDone} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('Skip introduction')}>
+                {({ pressed }) => <Text style={[s.skip, pressed && { opacity: 0.6 }]}>{t('Skip')}</Text>}
               </Pressable>
             )}
           </View>
@@ -186,11 +187,11 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
         </Animated.ScrollView>
 
         <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
-          <Button title={last ? 'Get started' : 'Next'} variant="brand" icon="arrow-forward" iconRight size="lg" block onPress={next} />
+          <Button title={last ? t('Get started') : t('Next')} variant="brand" icon="arrow-forward" iconRight size="lg" block onPress={next} />
           <View style={s.loginRow}>
-            <Text style={s.loginText}>Already have an account? </Text>
-            <Pressable onPress={onDone} accessibilityRole="button" accessibilityLabel="Log in" hitSlop={8}>
-              {({ pressed }) => <Text style={[s.loginLink, pressed && { opacity: 0.6 }]}>Log in</Text>}
+            <Text style={s.loginText}>{t('Already have an account?')} </Text>
+            <Pressable onPress={onDone} accessibilityRole="button" accessibilityLabel={t('Log in')} hitSlop={8}>
+              {({ pressed }) => <Text style={[s.loginLink, pressed && { opacity: 0.6 }]}>{t('Log in')}</Text>}
             </Pressable>
           </View>
         </View>

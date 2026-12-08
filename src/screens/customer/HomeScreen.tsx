@@ -6,6 +6,8 @@ import Animated from 'react-native-reanimated';
 import { digitsOnly, fmtDateTime, labelFromKey, peso } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Motorcycle } from '../../lib/types';
+import { isPaid } from '../../lib/receipt';
+import { Banner } from '../../ui/Banner';
 import { serviceReminder } from '../../ui/BikeCard';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -17,10 +19,11 @@ import { ServiceGauge } from '../../ui/ServiceGauge';
 import { Section } from '../../ui/Section';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { colors, radius, spacing, type } from '../../ui/theme';
+import { t } from '../../lib/i18n';
 
 const greeting = () => {
   const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return h < 12 ? t('Good morning') : h < 18 ? t('Good afternoon') : t('Good evening');
 };
 
 type McIcon = ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -44,7 +47,9 @@ const shortTitle = (title: string) => title.replace(/\s*\([^)]*\)/g, '').trim();
 
 // Customer tab: Home (dashboard)
 export function HomeScreen({ ctx }: { ctx: AppCtx }) {
-  const { profile, bikes, activeBookings, notices, services, go } = ctx;
+  const { profile, bikes, activeBookings, completedBookings, notices, services, go } = ctx;
+  // Finished repairs waiting to be paid (newest first).
+  const unpaid = completedBookings.filter((b) => !isPaid(b));
   const [bikeIdx, setBikeIdx] = useState(0);
   const [editingOdo, setEditingOdo] = useState(false);
 
@@ -56,7 +61,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <ScreenHeader eyebrow={`${greeting()}, ${firstName}`} title="Your garage" />
+      <ScreenHeader eyebrow={`${greeting()}, ${firstName}`} title={t('Your garage')} />
 
       {bike ? (
         <View style={s.bikeCard}>
@@ -75,12 +80,12 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
                 }}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel={`Switch motorcycle, showing ${(bikeIdx % bikes.length) + 1} of ${bikes.length}`}
+                accessibilityLabel={t('Switch motorcycle, showing {n} of {total}', { n: (bikeIdx % bikes.length) + 1, total: bikes.length })}
                 style={({ pressed }) => [s.switch, pressed && { opacity: 0.7 }]}
               >
                 <MaterialCommunityIcons name="motorbike" size={14} color={colors.onPrimary} />
                 <Text style={s.switchText}>
-                  {(bikeIdx % bikes.length) + 1} of {bikes.length}
+                  {t('{n} of {total}', { n: (bikeIdx % bikes.length) + 1, total: bikes.length })}
                 </Text>
                 <Ionicons name="swap-horizontal" size={14} color={colors.onPrimary} />
               </Pressable>
@@ -99,10 +104,10 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
             <Pressable
               onPress={() => setEditingOdo(true)}
               accessibilityRole="button"
-              accessibilityLabel={`Odometer ${bike.odometer.toLocaleString()} km. Update odometer`}
+              accessibilityLabel={t('Odometer {km} km. Update odometer', { km: bike.odometer.toLocaleString() })}
               style={({ pressed }) => [s.reading, pressed && { opacity: 0.7 }]}
             >
-              <Text style={s.readingLabel}>Odometer</Text>
+              <Text style={s.readingLabel}>{t('Odometer')}</Text>
               <View style={s.odoRow}>
                 <Text style={s.readingValue}>{bike.odometer.toLocaleString()} km</Text>
                 <View style={s.editBadge}>
@@ -112,7 +117,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
             </Pressable>
             <View style={s.readingDivider} />
             <View style={s.reading}>
-              <Text style={s.readingLabel}>Service at</Text>
+              <Text style={s.readingLabel}>{t('Service at')}</Text>
               <Text style={s.readingValue}>{bike.next_service_km.toLocaleString()} km</Text>
             </View>
           </Animated.View>
@@ -125,21 +130,37 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
             </View>
           )}
 
-          <Button title="Book a repair" icon="calendar-outline" variant="accent" size="md" block onPress={() => go('book')} style={{ marginTop: spacing.mdl }} />
+          <Button title={t('Book a repair')} icon="calendar-outline" variant="accent" size="md" block onPress={() => go('book')} style={{ marginTop: spacing.mdl }} />
         </View>
       ) : (
         <EmptyState
           icon="bicycle-outline"
-          title="Add your motorcycle"
-          text="Register your motorcycle so the shop knows what to service."
-          actionLabel="Add motorcycle"
+          title={t('Add your motorcycle')}
+          text={t('Register your motorcycle so the shop knows what to service.')}
+          actionLabel={t('Add motorcycle')}
           onAction={() => go('garage')}
         />
       )}
 
-      <Section title="Current repair">
+      {unpaid.length > 0 && (
+        <Pressable onPress={() => go('history', { bookingId: unpaid[0].id })} accessibilityRole="button" accessibilityHint={t('Opens the receipt, where you can pay online')}>
+          {({ pressed }) => (
+            <Banner
+              type="warning"
+              title={t('Payment due')}
+              text={t('{ticket}: {amount}. Tap to pay online with GCash, Maya or a card, or pay at the shop.', {
+                ticket: unpaid[0].ticket,
+                amount: peso(Number(unpaid[0].final_price ?? unpaid[0].price)),
+              })}
+              style={[{ marginTop: spacing.lg }, pressed && { opacity: 0.8 }]}
+            />
+          )}
+        </Pressable>
+      )}
+
+      <Section title={t('Current repair')}>
         {latestActive ? (
-          <Pressable onPress={() => go('track')} accessibilityRole="button" accessibilityHint="Opens repair status">
+          <Pressable onPress={() => go('track')} accessibilityRole="button" accessibilityHint={t('Opens repair status')}>
             {({ pressed }) => (
               <Card style={[s.repairCard, pressed && { backgroundColor: colors.pressed }]}>
                 <View style={{ flex: 1 }}>
@@ -156,19 +177,19 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
             )}
           </Pressable>
         ) : (
-          <Text style={s.muted}>No repair in progress. When you book a service, you can follow it here.</Text>
+          <Text style={s.muted}>{t('No repair in progress. When you book a service, you can follow it here.')}</Text>
         )}
       </Section>
 
       {quick.length > 0 && bikes.length > 0 && (
-        <Section title="Quick book">
+        <Section title={t('Quick book')}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.quickRow} style={s.quickScroll}>
             {quick.map((q) => (
               <PressableScale
                 key={q.id}
                 onPress={() => go('book', { serviceId: q.id })}
                 accessibilityRole="button"
-                accessibilityLabel={`Book ${q.title}`}
+                accessibilityLabel={t('Book {service}', { service: q.title })}
                 style={({ pressed }) => [s.quick, pressed && { backgroundColor: colors.pressed }]}
               >
                 <View style={s.quickIcon}>
@@ -184,9 +205,9 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
         </Section>
       )}
 
-      <Section title="Recent updates" actionLabel={notices.length > 0 ? 'See all' : undefined} onAction={ctx.openNotices}>
+      <Section title={t('Recent updates')} actionLabel={notices.length > 0 ? t('See all') : undefined} onAction={ctx.openNotices}>
         {notices.length === 0 ? (
-          <Text style={s.muted}>No updates yet.</Text>
+          <Text style={s.muted}>{t('No updates yet.')}</Text>
         ) : (
           <ListGroup>
             {notices.slice(0, 3).map((n) => (
@@ -209,21 +230,21 @@ function OdometerEditor({ bike, ctx, onDone }: { bike: Motorcycle; ctx: AppCtx; 
   const save = async () => {
     if (saving) return;
     const km = parseInt(value, 10);
-    if (!value || Number.isNaN(km)) return setError('Enter the reading on your odometer.');
-    if (km < bike.odometer) return setError(`The reading can't go below ${bike.odometer.toLocaleString()} km.`);
+    if (!value || Number.isNaN(km)) return setError(t('Enter the reading on your odometer.'));
+    if (km < bike.odometer) return setError(t("The reading can't go below {km} km.", { km: bike.odometer.toLocaleString() }));
     if (km === bike.odometer) return onDone();
     setSaving(true);
     const { error: err } = await supabase.from('motorcycles').update({ odometer: km }).eq('id', bike.id);
     setSaving(false);
     if (err) return setError(err.message);
     onDone();
-    ctx.say('ok', 'Odometer updated.');
+    ctx.say('ok', t('Odometer updated.'));
     await ctx.sync();
   };
 
   return (
     <View style={s.odoEdit}>
-      <Text style={s.readingLabel}>Current odometer (km)</Text>
+      <Text style={s.readingLabel}>{t('Current odometer (km)')}</Text>
       <View style={s.odoEditRow}>
         <TextInput
           value={value}
@@ -236,12 +257,12 @@ function OdometerEditor({ bike, ctx, onDone }: { bike: Motorcycle; ctx: AppCtx; 
           selectTextOnFocus
           returnKeyType="done"
           onSubmitEditing={save}
-          accessibilityLabel="Current odometer in kilometres"
+          accessibilityLabel={t('Current odometer in kilometres')}
           style={s.odoInput}
         />
-        <Button title="Save" variant="accent" size="sm" loading={saving} onPress={save} />
-        <Pressable onPress={onDone} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel">
-          {({ pressed }) => <Text style={[s.odoCancel, pressed && { opacity: 0.6 }]}>Cancel</Text>}
+        <Button title={t('Save')} variant="accent" size="sm" loading={saving} onPress={save} />
+        <Pressable onPress={onDone} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Cancel')}>
+          {({ pressed }) => <Text style={[s.odoCancel, pressed && { opacity: 0.6 }]}>{t('Cancel')}</Text>}
         </Pressable>
       </View>
       {!!error && <Text style={s.odoError}>{error}</Text>}

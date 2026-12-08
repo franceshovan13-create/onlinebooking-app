@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { toDay } from '../lib/format';
-import type { Booking, BookingItem, Closure, Motorcycle, Notice, Profile, Review, Service, ShopSettings, TakenSlot } from '../lib/types';
+import type { Booking, BookingItem, Closure, Motorcycle, Notice, Profile, Review, Service, ShopSettings, TakenSlot, WaitlistEntry } from '../lib/types';
 
 type Lists = {
   allBookings: Booking[];
@@ -13,13 +13,14 @@ type Lists = {
   people: Profile[];
   items: BookingItem[];
   reviews: Review[];
+  waitlist: WaitlistEntry[];
   settings: ShopSettings;
 };
 type AppData = Lists & { loaded: boolean; loadError: string };
 // A list is null when its query failed, so the last good copy is kept.
 type FetchResult = { [K in keyof Lists]: Lists[K] | null } & { error: string };
 
-const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], settings: { slot_capacity: 1 }, loaded: false, loadError: '' };
+const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], waitlist: [], settings: { slot_capacity: 1 }, loaded: false, loadError: '' };
 
 // How long to wait after a live change before re-fetching (changes in that window are batched).
 const LIVE_DEBOUNCE_MS = 400;
@@ -47,22 +48,27 @@ const normalize = (b: Booking): Booking => {
 // Fetches everything in one go. Row Level Security in the database decides
 // what each user is allowed to see.
 async function fetchAll(me: Profile): Promise<FetchResult> {
-  const [b, m, n, s, t, c, p, i, r, g] = await Promise.all([
+  const today = toDay(new Date()).key;
+  const [b, m, n, s, t, c, p, i, r, g, w] = await Promise.all([
     supabase.from('bookings').select(BOOKING_SELECT).order('created_at', { ascending: false }),
     supabase.from('motorcycles').select('*').order('created_at', { ascending: false }),
     // Staff may read every notification (for booking activity), but the bell only shows their own.
     supabase.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(200),
     supabase.from('services').select('*').order('price', { ascending: true }),
     supabase.rpc('taken_slots'),
-    supabase.from('shop_closures').select('day, reason').gte('day', toDay(new Date()).key).order('day'),
+    supabase.from('shop_closures').select('day, reason').gte('day', today).order('day'),
     me.role === 'staff'
-      ? supabase.from('profiles').select('id, email, full_name, role, phone, address').order('full_name')
+      ? supabase.from('profiles').select('id, email, full_name, role, phone, address, avatar_path').order('full_name')
       : Promise.resolve({ data: [] as Profile[], error: null }),
     supabase.from('booking_items').select('*').order('created_at'),
     supabase.from('booking_reviews').select('*').order('created_at', { ascending: false }),
     supabase.from('shop_settings').select('slot_capacity').maybeSingle(),
+    // Only customers wait for slots (staff could read everyone's).
+    me.role === 'customer'
+      ? supabase.from('slot_waitlist').select('*').eq('customer_id', me.id).gt('service_date', today).order('service_date')
+      : Promise.resolve({ data: [] as WaitlistEntry[], error: null }),
   ]);
-  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error;
+  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error || w.error;
   return {
     allBookings: (b.data as unknown as Booking[] | null)?.map(normalize) ?? null,
     allBikes: (m.data as Motorcycle[] | null) ?? null,
@@ -74,6 +80,7 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     // numeric columns can arrive as strings; keep amounts as numbers
     items: (i.data as BookingItem[] | null)?.map((x) => ({ ...x, unit_price: Number(x.unit_price) })) ?? null,
     reviews: (r.data as Review[] | null) ?? null,
+    waitlist: (w.data as WaitlistEntry[] | null) ?? null,
     settings: g.error ? null : ((g.data as ShopSettings | null) ?? { slot_capacity: 1 }),
     error: firstError ? firstError.message : '',
   };
@@ -89,6 +96,7 @@ const merge = (prev: AppData, r: FetchResult): AppData => ({
   people: r.people ?? prev.people,
   items: r.items ?? prev.items,
   reviews: r.reviews ?? prev.reviews,
+  waitlist: r.waitlist ?? prev.waitlist,
   settings: r.settings ?? prev.settings,
   loaded: true,
   loadError: r.error,

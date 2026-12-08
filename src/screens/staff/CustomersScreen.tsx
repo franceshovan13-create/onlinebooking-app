@@ -133,7 +133,7 @@ export function CustomersScreen({ ctx }: { ctx: AppCtx }) {
               accessibilityState={{ expanded: open }}
               style={({ pressed }) => [c.personRow, pressed && { backgroundColor: colors.pressed }]}
             >
-              <Avatar name={p.full_name} size={40} />
+              <Avatar name={p.full_name} path={p.avatar_path} size={40} />
               <View style={{ flex: 1 }}>
                 <View style={c.nameRow}>
                   <Text style={c.name} numberOfLines={1}>

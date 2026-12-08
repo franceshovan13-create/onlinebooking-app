@@ -6,12 +6,13 @@ import type { Motorcycle } from '../lib/types';
 import { Banner } from './Banner';
 import { Card } from './Card';
 import { colors, radius, spacing, type } from './theme';
+import { t } from '../lib/i18n';
 
 // Service reminder text for a motorcycle, or null when the next service is far off.
 export const serviceReminder = (bike: Motorcycle) => {
   const kmLeft = bike.next_service_km - bike.odometer;
   if (kmLeft > 500) return null;
-  return kmLeft > 0 ? `Service due in ${kmLeft.toLocaleString()} km. Book ahead to get your preferred time.` : 'Service overdue. Please book a service soon.';
+  return kmLeft > 0 ? t('Service due in {km} km. Book ahead to get your preferred time.', { km: kmLeft.toLocaleString() }) : t('Service overdue. Please book a service soon.');
 };
 
 // Motorcycle summary: icon, model, plate, the two readings and service progress.
@@ -47,12 +48,12 @@ export function BikeStats({ bike }: { bike: Motorcycle }) {
   return (
     <View style={s.stats}>
       <View style={s.stat}>
-        <Text style={s.statLabel}>Odometer</Text>
+        <Text style={s.statLabel}>{t('Odometer')}</Text>
         <Text style={s.statValue}>{bike.odometer.toLocaleString()} km</Text>
       </View>
       <View style={s.statDivider} />
       <View style={s.stat}>
-        <Text style={s.statLabel}>Next service</Text>
+        <Text style={s.statLabel}>{t('Next service')}</Text>
         <Text style={[s.statValue, due && { color: colors.danger }]}>{bike.next_service_km.toLocaleString()} km</Text>
       </View>
     </View>

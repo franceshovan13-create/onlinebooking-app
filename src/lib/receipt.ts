@@ -27,9 +27,11 @@ export function receiptTotals(b: Booking, list: BookingItem[]) {
 export const PAYMENT_METHODS: { key: Exclude<PaymentMethod, 'other'>; label: string }[] = [
   { key: 'cash', label: 'Cash' },
   { key: 'gcash', label: 'GCash' },
+  { key: 'maya', label: 'Maya' },
   { key: 'card', label: 'Card' },
 ];
-export const paymentLabel = (m: Booking['payment_method']) => (m === 'cash' ? 'Cash' : m === 'gcash' ? 'GCash' : m === 'card' ? 'Card' : m === 'other' ? 'Paid' : 'Unpaid');
+const PAYMENT_LABELS: Record<Booking['payment_method'], string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', other: 'Paid', '': 'Unpaid' };
+export const paymentLabel = (m: Booking['payment_method']) => PAYMENT_LABELS[m] ?? 'Paid';
 export const isPaid = (b: Booking) => b.payment_method !== '';
 
 // "2 × Oil filter", or just the name for a single item.

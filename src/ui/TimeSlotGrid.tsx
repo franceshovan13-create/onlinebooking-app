@@ -1,15 +1,24 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { FLEX_WINDOWS, TIME_SLOTS } from '../lib/constants';
+import { t } from '../lib/i18n';
 import { PressableScale } from './motion';
 import { colors, radius, spacing, type } from './theme';
 
 const GROUPS = [
-  { title: 'Morning', list: TIME_SLOTS.filter((t) => t.endsWith('AM')) },
-  { title: 'Afternoon', list: TIME_SLOTS.filter((t) => t.endsWith('PM')) },
+  { title: 'Morning', list: TIME_SLOTS.filter((x) => x.endsWith('AM')) },
+  { title: 'Afternoon', list: TIME_SLOTS.filter((x) => x.endsWith('PM')) },
 ];
 
-type Props = { value: string | null; onChange: (slot: string) => void; isTaken: (slot: string) => boolean };
+type Props = {
+  value: string | null;
+  onChange: (slot: string) => void;
+  isTaken: (slot: string) => boolean;
+  // When set, full slots stay tappable (to join their waitlist) and slots the
+  // user already waits for are labelled.
+  onTakenPress?: (slot: string) => void;
+  isWaiting?: (slot: string) => boolean;
+};
 
 // Small round check shown on the selected window or time.
 function Check() {
@@ -22,10 +31,12 @@ function Check() {
 
 // Flexible drop-off windows on top, then the exact 30-minute times in an even
 // 3-column grid per half day. Full slots are greyed out, struck through and labelled.
-export function TimeSlotGrid({ value, onChange, isTaken }: Props) {
+export function TimeSlotGrid({ value, onChange, isTaken, onTakenPress, isWaiting }: Props) {
+  const fullLabel = (slot: string) => (isWaiting?.(slot) ? t('Waitlisted') : onTakenPress ? t('Full · notify me') : t('Full'));
+  const press = (slot: string) => (isTaken(slot) ? onTakenPress?.(slot) : onChange(slot));
   return (
     <View>
-      <Text style={s.groupTitle}>Flexible drop-off window</Text>
+      <Text style={s.groupTitle}>{t('Flexible drop-off window')}</Text>
       <View style={s.grid}>
         {FLEX_WINDOWS.map((w) => {
           const taken = isTaken(w.value);
@@ -33,20 +44,20 @@ export function TimeSlotGrid({ value, onChange, isTaken }: Props) {
           return (
             <View key={w.value} style={s.halfCell}>
               <PressableScale
-                disabled={taken}
-                onPress={() => onChange(w.value)}
+                disabled={taken && !onTakenPress}
+                onPress={() => press(w.value)}
                 style={({ pressed }) => [s.window, selected && s.on, taken && s.taken, pressed && !selected && s.pressed]}
                 accessibilityRole="radio"
-                accessibilityLabel={`${w.title}, ${w.range}${taken ? ', full' : ''}`}
+                accessibilityLabel={`${t(w.title)}, ${w.range}${taken ? `, ${fullLabel(w.value)}` : ''}`}
                 accessibilityState={{ checked: selected, disabled: taken }}
               >
                 <Ionicons name={w.value.startsWith('8') ? 'sunny-outline' : 'partly-sunny-outline'} size={18} color={selected ? colors.onSelected : taken ? colors.hint : colors.accentInk} />
                 <View style={{ flex: 1 }}>
                   <Text style={[s.windowTitle, selected && s.textOn, taken && s.textTaken]} numberOfLines={1}>
-                    {w.title}
+                    {t(w.title)}
                   </Text>
                   <Text style={[s.windowRange, selected && s.rangeOn, taken && s.textTakenPlain]} numberOfLines={1}>
-                    {taken ? 'Full' : w.range}
+                    {taken ? fullLabel(w.value) : w.range}
                   </Text>
                 </View>
                 {selected && <Check />}
@@ -56,26 +67,26 @@ export function TimeSlotGrid({ value, onChange, isTaken }: Props) {
         })}
       </View>
 
-      <Text style={[s.or, { marginTop: spacing.mdl }]}>Or pick an exact time</Text>
+      <Text style={[s.or, { marginTop: spacing.mdl }]}>{t('Or pick an exact time')}</Text>
       {GROUPS.map((g) => (
         <View key={g.title} style={{ marginTop: spacing.smd }}>
-          <Text style={s.groupTitle}>{g.title}</Text>
+          <Text style={s.groupTitle}>{t(g.title)}</Text>
           <View style={s.grid}>
-            {g.list.map((t) => {
-              const taken = isTaken(t);
-              const selected = value === t;
+            {g.list.map((slot) => {
+              const taken = isTaken(slot);
+              const selected = value === slot;
               return (
-                <View key={t} style={s.thirdCell}>
+                <View key={slot} style={s.thirdCell}>
                   <PressableScale
-                    disabled={taken}
-                    onPress={() => onChange(t)}
+                    disabled={taken && !onTakenPress}
+                    onPress={() => press(slot)}
                     style={({ pressed }) => [s.slot, selected && s.on, taken && s.taken, pressed && !selected && s.pressed]}
                     accessibilityRole="radio"
-                    accessibilityLabel={taken ? `${t}, full` : t}
+                    accessibilityLabel={taken ? `${slot}, ${fullLabel(slot)}` : slot}
                     accessibilityState={{ checked: selected, disabled: taken }}
                   >
-                    <Text style={[s.slotText, selected && s.textOn, taken && s.textTaken]}>{t}</Text>
-                    {taken && <Text style={s.full}>Full</Text>}
+                    <Text style={[s.slotText, selected && s.textOn, taken && s.textTaken]}>{slot}</Text>
+                    {taken && <Text style={[s.full, isWaiting?.(slot) && s.waiting]} numberOfLines={1}>{fullLabel(slot)}</Text>}
                     {selected && (
                       <View style={s.slotCheck}>
                         <Check />
@@ -127,5 +138,6 @@ const s = StyleSheet.create({
   rangeOn: { color: colors.onSelected },
   textTaken: { color: colors.hint, textDecorationLine: 'line-through' },
   textTakenPlain: { color: colors.hint },
+  waiting: { color: colors.accentInk },
   full: { ...type.caption, fontSize: 10, fontWeight: '600', color: colors.hint, textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 1 },
 });

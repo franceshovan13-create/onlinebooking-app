@@ -4,6 +4,7 @@ import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-nati
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, shadows, spacing, type } from './theme';
+import { t } from '../lib/i18n';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -42,7 +43,7 @@ export function TextField({ label, hint, icon, secure, style, inputStyle, multil
           style={[s.input, multiline && s.multiline, inputStyle]}
         />
         {secure && (
-          <Pressable onPress={() => setHidden((h) => !h)} hitSlop={10} accessibilityRole="button" accessibilityLabel={hidden ? 'Show password' : 'Hide password'}>
+          <Pressable onPress={() => setHidden((h) => !h)} hitSlop={10} accessibilityRole="button" accessibilityLabel={hidden ? t('Show password') : t('Hide password')}>
             <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.hint} />
           </Pressable>
         )}
