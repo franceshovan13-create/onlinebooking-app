@@ -3,16 +3,16 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '../../lib/confirm';
 import { fmtDateTime, getSteps, labelFromKey, peso } from '../../lib/format';
-import { extrasTotal, itemLabel, itemsOf, lineTotal } from '../../lib/receipt';
+import { extrasTotal, itemLabel, itemsOf, lineTotal, pendingOf } from '../../lib/receipt';
 import { supabase } from '../../lib/supabase';
-import type { AppCtx, Booking } from '../../lib/types';
+import type { AppCtx, Approval, Booking, BookingItem } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
 import { Button, ButtonRow } from '../../ui/Button';
 import { Card, Divider } from '../../ui/Card';
 import { InfoRow } from '../../ui/List';
 import { EmptyState } from '../../ui/EmptyState';
 import { ScreenHeader } from '../../ui/ScreenHeader';
-import { StatusBadge } from '../../ui/StatusBadge';
+import { ApprovalBadge, StatusBadge } from '../../ui/StatusBadge';
 import { colors, radius, spacing, type } from '../../ui/theme';
 import { RescheduleSheet } from '../shared/RescheduleSheet';
 
@@ -33,6 +33,23 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
     await sync();
   };
 
+  // Approve or decline an extra part or labour line (once).
+  const answer = async (item: BookingItem, approval: Approval) => {
+    if (working) return;
+    const cost = peso(lineTotal(item));
+    const sure =
+      approval === 'approved'
+        ? await confirmAction('Approve this item?', `${itemLabel(item)} (${cost}) will be added to your bill. You can’t change your answer later.`, 'Approve')
+        : await confirmAction('Decline this item?', `The shop will not do ${itemLabel(item)} (${cost}). You can’t change your answer later.`, 'Decline', true);
+    if (!sure) return;
+    setWorking(true);
+    const { error } = await supabase.from('booking_items').update({ approval }).eq('id', item.id);
+    setWorking(false);
+    if (error) return say('error', error.message);
+    say('ok', approval === 'approved' ? `${item.description} approved.` : `${item.description} declined. The shop has been told.`);
+    await sync();
+  };
+
   return (
     <View>
       <ScreenHeader title="Repair status" subtitle="Updates appear here automatically." />
@@ -50,6 +67,7 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
           const lastNotice = notices.find((n) => n.booking_id === b.id);
           const steps = getSteps(b.status);
           const extras = itemsOf(items, b.id);
+          const waiting = pendingOf(extras);
           return (
             <Card key={b.id} style={{ marginBottom: spacing.md }}>
               <View style={s.head}>
@@ -64,12 +82,36 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
               {b.status === 'Delayed' && <Banner type="error" title="Delayed" text={b.delay_reason || 'The shop will update you soon.'} style={{ marginTop: spacing.smd }} />}
               {!!b.mechanic_notes && <Banner type="info" title="Note from the mechanic" text={b.mechanic_notes} style={{ marginTop: spacing.smd }} />}
 
+              {waiting.length > 0 && (
+                <Banner
+                  type="warning"
+                  title="Your approval is needed"
+                  text={`The mechanic recommends ${waiting.length > 1 ? `${waiting.length} extra items` : 'an extra item'}. Approve or decline below; nothing is added to your bill until you approve.`}
+                  style={{ marginTop: spacing.smd }}
+                />
+              )}
+
               {extras.length > 0 && (
                 <View style={s.extras}>
                   <Text style={s.extrasTitle}>Parts & labour so far</Text>
-                  <InfoRow label={b.service_title} value={peso(b.price)} />
+                  {b.services.map((sv) => (
+                    <InfoRow key={sv.id} label={sv.title} value={peso(sv.price)} />
+                  ))}
                   {extras.map((i) => (
-                    <InfoRow key={i.id} label={itemLabel(i)} value={peso(lineTotal(i))} />
+                    <View key={i.id} style={s.extraItem}>
+                      <View style={s.extraRow}>
+                        <Text style={[s.extraLabel, i.approval === 'declined' && s.struck]}>{itemLabel(i)}</Text>
+                        <Text style={[s.extraPrice, i.approval === 'declined' && s.struck]}>{peso(lineTotal(i))}</Text>
+                      </View>
+                      {i.approval === 'pending' ? (
+                        <ButtonRow style={{ marginTop: spacing.xs }}>
+                          <Button title="Approve" size="sm" icon="checkmark" disabled={working} onPress={() => answer(i, 'approved')} />
+                          <Button title="Decline" size="sm" variant="dangerOutline" disabled={working} onPress={() => answer(i, 'declined')} />
+                        </ButtonRow>
+                      ) : (
+                        <ApprovalBadge approval={i.approval} />
+                      )}
+                    </View>
                   ))}
                   <InfoRow label="Estimated total" value={peso(Number(b.price) + extrasTotal(extras))} strong />
                 </View>
@@ -127,4 +169,9 @@ const s = StyleSheet.create({
   meta: { ...type.caption, marginTop: spacing.sm },
   extras: { marginTop: spacing.md, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   extrasTitle: { ...type.overline, marginBottom: spacing.xs },
+  extraItem: { paddingVertical: spacing.sm, gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  extraRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.smd },
+  extraLabel: { ...type.label, fontWeight: '500', flex: 1 },
+  extraPrice: type.label,
+  struck: { color: colors.hint, textDecorationLine: 'line-through' },
 });

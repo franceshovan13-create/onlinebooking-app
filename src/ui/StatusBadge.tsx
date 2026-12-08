@@ -1,10 +1,20 @@
 import { StyleSheet, Text, View } from 'react-native';
-import type { Status } from '../lib/types';
-import { radius, spacing, statusColors } from './theme';
+import type { Approval, Status } from '../lib/types';
+import { colors, radius, spacing, statusColors } from './theme';
 
 // Booking status pill: coloured dot + label on a light tint of the same colour.
 export function StatusBadge({ status }: { status: Status }) {
   return <Badge label={status} color={statusColors[status]} />;
+}
+
+// Customer approval of an extra part or labour line.
+const APPROVAL: Record<Approval, { label: string; color: string }> = {
+  pending: { label: 'Awaiting approval', color: colors.warning },
+  approved: { label: 'Approved', color: colors.successInk },
+  declined: { label: 'Declined', color: colors.dangerInk },
+};
+export function ApprovalBadge({ approval }: { approval: Approval }) {
+  return <Badge label={APPROVAL[approval].label} color={APPROVAL[approval].color} />;
 }
 
 // Generic version for other labels (e.g. "Active" / "Hidden" on services).

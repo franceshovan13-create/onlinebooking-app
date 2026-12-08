@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-native';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radius, spacing, type } from './theme';
+import { colors, radius, shadows, spacing, type } from './theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -67,7 +67,7 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.smd,
   },
   boxMultiline: { alignItems: 'flex-start' },
-  boxFocused: { borderColor: colors.primary },
+  boxFocused: { borderColor: colors.brand, boxShadow: shadows.focus },
   icon: { marginRight: spacing.sm },
   // outlineStyle removes the browser focus ring on web; the border shows focus instead
   input: { flex: 1, paddingVertical: spacing.smd - 1, fontSize: 15, color: colors.ink, ...({ outlineStyle: 'none' } as object) },

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
 import { logout } from '../lib/auth';
@@ -9,6 +10,7 @@ import { AppShell } from '../screens/AppShell';
 import { LoginScreen } from '../screens/LoginScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { Button } from '../ui/Button';
+import { fadeScreen } from '../ui/motion';
 import { colors, spacing, type } from '../ui/theme';
 
 // Entry point (this is the only file Expo Router treats as a page).
@@ -65,7 +67,13 @@ export default function Root() {
   }
 
   // Logged-out visitors see the welcome slides first, then the login page.
-  if (!session) return welcomeDone ? <LoginScreen /> : <WelcomeScreen onDone={() => setWelcomeDone(true)} />;
+  if (!session) {
+    return (
+      <Animated.View key={welcomeDone ? 'login' : 'welcome'} entering={fadeScreen} style={s.phase}>
+        {welcomeDone ? <LoginScreen /> : <WelcomeScreen onDone={() => setWelcomeDone(true)} />}
+      </Animated.View>
+    );
+  }
 
   if (profileError) {
     return (
@@ -88,10 +96,16 @@ export default function Root() {
     );
   }
 
-  return <AppShell key={profile.id} profile={profile} onProfileUpdated={() => setReloadKey((k) => k + 1)} />;
+  return (
+    <Animated.View key={profile.id} entering={fadeScreen} style={s.phase}>
+      <AppShell profile={profile} onProfileUpdated={() => setReloadKey((k) => k + 1)} />
+    </Animated.View>
+  );
 }
 
 const s = StyleSheet.create({
+  // Welcome, Login and the app each fade in when they take over the screen
+  phase: { flex: 1 },
   safe: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center' },
   errorBox: { flex: 1, padding: spacing.lg, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center' },

@@ -7,13 +7,18 @@ export type Motorcycle = { id: string; owner_id: string; model: string; plate: s
 export type Service = { id: string; title: string; price: number; active: boolean };
 export type Day = { key: string; month: string; num: number; weekday: string };
 
+// One service on a booking, as it was priced when booked.
+export type BookedService = { id: string; title: string; price: number };
+
 export type Booking = {
   id: string;
   ticket: string;
   customer_id: string | null; // null for a guest walk-in (no account)
   motorcycle_id: string | null; // null for a guest walk-in
-  service_title: string;
-  price: number;
+  service_id: string; // the first service
+  services: BookedService[]; // every service booked (snapshot of name and price)
+  service_title: string; // all service names joined with " + "
+  price: number; // total of the services
   service_date: string;
   time_slot: string;
   notes: string;
@@ -30,6 +35,9 @@ export type Booking = {
   walk_in_plate: string;
   booked_by: string | null; // who created the booking (the customer, or staff for walk-ins)
   reminded_at: string | null;
+  payment_method: PaymentMethod | ''; // '' = not paid yet; recorded by staff once the job is completed
+  paid_at: string | null; // set by the database with payment_method
+  paid_by: string | null;
   created_at: string;
   updated_at: string;
   // For guest walk-ins useAppData fills these two from the walk_in_* columns (odometer 0, no email).
@@ -38,10 +46,30 @@ export type Booking = {
   mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
 };
 
+export type PaymentMethod = 'cash' | 'gcash' | 'card' | 'other';
+
 // An extra part or labour line on a job (on top of the booked service price).
-export type BookingItem = { id: string; booking_id: string; kind: 'part' | 'labour'; description: string; qty: number; unit_price: number; added_by: string | null; created_at: string };
+// On a registered customer's job it waits for the customer's approval; only
+// approved items count towards the total.
+export type Approval = 'pending' | 'approved' | 'declined';
+export type BookingItem = {
+  id: string;
+  booking_id: string;
+  kind: 'part' | 'labour';
+  description: string;
+  qty: number;
+  unit_price: number;
+  approval: Approval;
+  decided_at: string | null;
+  decided_by: string | null;
+  added_by: string | null;
+  created_at: string;
+};
 // A customer's rating of a completed booking (one per booking, cannot be edited).
 export type Review = { booking_id: string; customer_id: string; rating: number; comment: string; created_at: string };
+
+// Shop-wide settings edited by staff (one row).
+export type ShopSettings = { slot_capacity: number }; // bikes the shop takes per time slot
 
 export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null };
 export type TakenSlot = { service_date: string; time_slot: string };
@@ -60,6 +88,7 @@ export type AppCtx = {
   services: Service[];
   takenSlots: TakenSlot[];
   closures: Closure[]; // upcoming closed days
+  settings: ShopSettings;
   items: BookingItem[]; // parts and labour on the bookings this user can see
   reviews: Review[]; // ratings on the bookings this user can see
   activeBookings: Booking[];
@@ -68,5 +97,6 @@ export type AppCtx = {
   sync: () => Promise<void>;
   say: (type: 'error' | 'ok', text: string) => void;
   go: (screen: Screen, opts?: { serviceId?: string }) => void;
+  openNotices: () => void; // opens the notifications panel (same as the bell)
   bookServiceId: string | null; // service picked from Home's quick book, preselected in BookScreen
 };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../hooks/useAppData';
 import { ACTIVE_STATUSES, CLOSED_STATUSES, DEV_VIEW_SWITCH } from '../lib/constants';
@@ -7,6 +8,7 @@ import { supabase } from '../lib/supabase';
 import type { AppCtx, Flash, Profile, Screen } from '../lib/types';
 import { AppHeader } from '../ui/AppHeader';
 import { Banner } from '../ui/Banner';
+import { fadeScreen } from '../ui/motion';
 import { NotificationsPanel } from '../ui/NotificationsPanel';
 import { ProfilePanel } from '../ui/ProfilePanel';
 import { TabBar } from '../ui/TabBar';
@@ -40,7 +42,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const [flash, setFlash] = useState<Flash | null>(null);
   const [bookServiceId, setBookServiceId] = useState<string | null>(null);
 
-  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, loaded, loadError, sync } = useAppData(profile);
+  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, settings, loaded, loadError, sync } = useAppData(profile);
   const banner: Flash | null = flash ?? (loadError ? { type: 'error', text: loadError } : null);
 
   const say = useCallback((type: 'error' | 'ok', text: string) => setFlash({ type, text }), []);
@@ -87,6 +89,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     services,
     takenSlots,
     closures,
+    settings,
     items,
     reviews,
     activeBookings: bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)),
@@ -95,6 +98,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     sync,
     say,
     go,
+    openNotices: openBell,
     bookServiceId,
   };
 
@@ -139,13 +143,16 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
         {banner && <Banner type={banner.type} text={banner.text} style={shell.banner} />}
 
         {screen === 'book' && isCustomer && loaded ? (
-          <BookScreen ctx={ctx} />
+          <Animated.View key="book" entering={fadeScreen} style={{ flex: 1 }}>
+            <BookScreen ctx={ctx} />
+          </Animated.View>
         ) : (
           <ScrollView style={shell.scroll} contentContainerStyle={shell.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {!loaded ? (
               <ActivityIndicator color={colors.hint} style={{ marginTop: spacing.xxl }} />
             ) : (
-              <>
+              // keyed by tab, so each tab fades in when it is opened
+              <Animated.View key={screen} entering={fadeScreen}>
                 {screen === 'home' && isCustomer && <HomeScreen ctx={ctx} />}
                 {screen === 'track' && isCustomer && <StatusScreen ctx={ctx} />}
                 {screen === 'garage' && isCustomer && <GarageScreen ctx={ctx} />}
@@ -154,7 +161,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
                 {screen === 'jobs' && isWorker && <JobsScreen ctx={ctx} />}
                 {screen === 'customers' && isStaff && <CustomersScreen ctx={ctx} />}
                 {screen === 'services' && isStaff && <ServicesScreen ctx={ctx} />}
-              </>
+              </Animated.View>
             )}
           </ScrollView>
         )}

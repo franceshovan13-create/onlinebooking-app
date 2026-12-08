@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, TIME_SLOTS } from '../../lib/constants';
+import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, ALL_SLOTS } from '../../lib/constants';
 import { labelFromKey } from '../../lib/format';
 import { closedDays, dayKeyFromToday, fullDays } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
@@ -29,7 +29,7 @@ export function RescheduleSheet({ booking, ctx, onClose }: { booking: Booking; c
   // This booking's own slot counts as free, so it can move within the same day.
   const taken = takenSlots.filter((t) => !(t.service_date === booking.service_date && t.time_slot === booking.time_slot));
   const isTaken = (slot: string) => taken.some((t) => t.service_date === date && t.time_slot === slot);
-  const freeCount = date ? TIME_SLOTS.filter((t) => !isTaken(t)).length : 0;
+  const freeCount = date ? ALL_SLOTS.filter((t) => !isTaken(t)).length : 0;
   const unchanged = date === booking.service_date && time === booking.time_slot;
 
   const save = async () => {
@@ -78,7 +78,7 @@ export function RescheduleSheet({ booking, ctx, onClose }: { booking: Booking; c
       {date && (
         <Section title="New time">
           <Text style={s.sub}>
-            {labelFromKey(date)} · {freeCount} of {TIME_SLOTS.length} times available
+            {labelFromKey(date)} · {freeCount} of {ALL_SLOTS.length} times available
           </Text>
           <TimeSlotGrid value={time} onChange={setTime} isTaken={isTaken} />
         </Section>

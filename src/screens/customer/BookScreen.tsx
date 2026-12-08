@@ -2,9 +2,10 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, TIME_SLOTS } from '../../lib/constants';
+import Animated from 'react-native-reanimated';
+import { ALL_SLOTS, CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, MAX_SERVICES } from '../../lib/constants';
 import { labelFromKey, peso } from '../../lib/format';
-import { closedDays, dayKeyFromToday, fullDays } from '../../lib/schedule';
+import { closedDays, dayKeyFromToday, fullDays, slotLabel } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Service } from '../../lib/types';
 import { Button } from '../../ui/Button';
@@ -16,31 +17,36 @@ import { InfoRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { TextField } from '../../ui/TextField';
 import { TimeSlotGrid } from '../../ui/TimeSlotGrid';
-import { colors, radius, spacing, type } from '../../ui/theme';
+import { PressableScale, stepBack, stepForward } from '../../ui/motion';
+import { colors, motion, radius, spacing, type } from '../../ui/theme';
 
 // Edit the wording of each step here.
-const STEPS = [
+const STEPS: { key: string; title: string; text: string; note?: string }[] = [
   { key: 'bike', title: 'Choose your motorcycle', text: 'Which motorcycle is coming in for service?' },
-  { key: 'service', title: 'Choose a service', text: 'Prices are estimates until the job is done.' },
+  { key: 'service', title: 'Choose services', text: `Pick one or more (up to ${MAX_SERVICES}). Prices are estimates until the job is done.` },
   { key: 'date', title: 'Pick a date', text: `You can book up to ${MAX_ADVANCE_DAYS} days ahead.` },
-  { key: 'time', title: 'Pick a time', text: 'Greyed-out times are already booked.' },
+  { key: 'time', title: 'Pick a time', text: 'Choose a drop-off window or an exact time. Greyed-out times are full.', note: 'Includes a 30-minute traffic grace window.' },
   { key: 'notes', title: 'Anything we should know?', text: 'Describe the problem or leave a note for the mechanic. Optional.' },
   { key: 'review', title: 'Review and confirm', text: 'Check everything before you book.' },
 ];
 const LAST = STEPS.length - 1;
 
-// A tappable option card with a radio circle on the right.
-function Option({ selected, onPress, children }: { selected: boolean; onPress: () => void; children: ReactNode }) {
+// A tappable option card with a radio circle (or a checkbox when `multi`) on the right.
+function Option({ selected, onPress, multi, children }: { selected: boolean; onPress: () => void; multi?: boolean; children: ReactNode }) {
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
-      accessibilityRole="radio"
+      accessibilityRole={multi ? 'checkbox' : 'radio'}
       accessibilityState={{ checked: selected }}
       style={({ pressed }) => [w.option, selected && w.optionOn, pressed && !selected && { backgroundColor: colors.pressed }]}
     >
       <View style={{ flex: 1 }}>{children}</View>
-      <View style={[w.radio, selected && w.radioOn]}>{selected && <View style={w.radioDot} />}</View>
-    </Pressable>
+      {multi ? (
+        <View style={[w.check, selected && w.checkOn]}>{selected && <Ionicons name="checkmark" size={14} color={colors.onPrimary} />}</View>
+      ) : (
+        <View style={[w.radio, selected && w.radioOn]}>{selected && <View style={w.radioDot} />}</View>
+      )}
+    </PressableScale>
   );
 }
 
@@ -53,39 +59,48 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   const maxKey = dayKeyFromToday(MAX_ADVANCE_DAYS);
 
   const [pickedBike, setSelBike] = useState<string | null>(null);
-  const [selService, setSelService] = useState<Service | null>(() => services.find((s) => s.id === bookServiceId && s.active) ?? null);
+  // The service picked from Home's quick book starts selected.
+  const [selServices, setSelServices] = useState<Service[]>(() => services.filter((s) => s.id === bookServiceId && s.active));
   const [selDate, setSelDate] = useState<string | null>(null);
   const [selTime, setSelTime] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [working, setWorking] = useState(false);
   const [step, setStep] = useState(0);
+  // which way the last step change went: content drifts in from the right going forward, from the left going back
+  const [dir, setDir] = useState<0 | 1 | -1>(0);
   const scrollRef = useRef<ScrollView>(null);
 
   // the only motorcycle is selected automatically
   const selBike = pickedBike ?? (bikes.length === 1 ? bikes[0].id : null);
 
   const goTo = (i: number) => {
+    setDir(i > step ? 1 : -1);
     setStep(i);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
   const bookableServices = services.filter((s) => s.active);
   const selectedBike = bikes.find((b) => b.id === selBike);
-  const formReady = !!(selBike && selService && selDate && selTime);
-  const canNext = [!!selBike, !!selService, !!selDate, !!selTime, true, formReady][step];
+  const total = selServices.reduce((sum, s) => sum + Number(s.price), 0);
+  const isPicked = (s: Service) => selServices.some((x) => x.id === s.id);
+  const toggleService = (s: Service) =>
+    setSelServices((prev) => (prev.some((x) => x.id === s.id) ? prev.filter((x) => x.id !== s.id) : prev.length >= MAX_SERVICES ? prev : [...prev, s]));
+  const formReady = !!(selBike && selServices.length > 0 && selDate && selTime);
+  const canNext = [!!selBike, selServices.length > 0, !!selDate, !!selTime, true, formReady][step];
 
   const isSlotTaken = (time: string) => takenSlots.some((s) => s.service_date === selDate && s.time_slot === time);
 
   const fullKeys = fullDays(takenSlots);
   const closedKeys = closedDays(closures);
-  const freeCount = selDate ? TIME_SLOTS.filter((t) => !isSlotTaken(t)).length : 0;
+  const freeCount = selDate ? ALL_SLOTS.filter((t) => !isSlotTaken(t)).length : 0;
 
   const confirmBooking = async () => {
-    if (working || !selBike || !selService || !selDate || !selTime) return;
+    if (working || !selBike || selServices.length === 0 || !selDate || !selTime) return;
     setWorking(true);
     const { error } = await supabase.from('bookings').insert({
       motorcycle_id: selBike,
-      service_id: selService.id,
+      service_id: selServices[0].id, // the database fills names and prices from the services list
+      services: selServices.map((s) => ({ id: s.id })),
       service_date: selDate,
       time_slot: selTime,
       notes: notes.trim(),
@@ -144,13 +159,19 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
           <View>
             {bookableServices.length === 0 && <Text style={w.helper}>No services are available right now. Please check back soon.</Text>}
             {bookableServices.map((item) => (
-              <Option key={item.id} selected={selService?.id === item.id} onPress={() => setSelService(item)}>
+              <Option key={item.id} multi selected={isPicked(item)} onPress={() => toggleService(item)}>
                 <View style={w.optRow}>
                   <Text style={[w.optTitle, { flex: 1 }]}>{item.title}</Text>
                   <Text style={w.price}>{peso(item.price)}</Text>
                 </View>
               </Option>
             ))}
+            {selServices.length > 0 && (
+              <Text style={w.helper}>
+                {selServices.length} selected · estimated {peso(total)}
+                {selServices.length >= MAX_SERVICES ? ` · that's the most for one booking` : ''}
+              </Text>
+            )}
           </View>
         );
 
@@ -174,9 +195,14 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
         if (!selDate) return <Text style={w.helper}>Go back and pick a date first.</Text>;
         return (
           <View>
-            <Text style={w.helper}>
-              {labelFromKey(selDate)} · {freeCount} of {TIME_SLOTS.length} times available
-            </Text>
+            <View style={w.availRow}>
+              <Text style={[w.helper, { flex: 1 }]}>{labelFromKey(selDate)}</Text>
+              <View style={[w.availPill, freeCount === 0 && w.availPillNone]}>
+                <Text style={[w.availText, freeCount === 0 && w.availTextNone]}>
+                  {freeCount === 0 ? 'Fully booked' : `${freeCount} of ${ALL_SLOTS.length} open`}
+                </Text>
+              </View>
+            </View>
             <TimeSlotGrid value={selTime} onChange={setSelTime} isTaken={isSlotTaken} />
           </View>
         );
@@ -199,13 +225,15 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
         return (
           <Card>
             <InfoRow label="Motorcycle" value={selectedBike ? `${selectedBike.model} (${selectedBike.plate})` : '-'} />
-            <InfoRow label="Service" value={selService?.title ?? '-'} />
+            {selServices.map((s) => (
+              <InfoRow key={s.id} label={s.title} value={peso(s.price)} />
+            ))}
             <InfoRow label="Date" value={selDate ? labelFromKey(selDate) : '-'} />
-            <InfoRow label="Time" value={selTime ?? '-'} />
+            <InfoRow label="Time" value={selTime ? slotLabel(selTime) : '-'} />
             {!!notes.trim() && <InfoRow label="Notes" value={notes.trim()} />}
             <View style={w.totalRow}>
               <Text style={w.totalLabel}>Estimated total</Text>
-              <Text style={w.total}>{selService ? peso(selService.price) : '-'}</Text>
+              <Text style={w.total}>{selServices.length ? peso(total) : '-'}</Text>
             </View>
           </Card>
         );
@@ -220,7 +248,13 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
     <View style={{ flex: 1 }}>
       <View style={w.progressWrap}>
         <View style={w.progressTrack}>
-          <View style={[w.progressFill, { width: `${((step + 1) / STEPS.length) * 100}%` }]} />
+          {/* Reanimated CSS transition: the fill glides to each step's width */}
+          <Animated.View
+            style={[
+              w.progressFill,
+              { width: `${((step + 1) / STEPS.length) * 100}%`, transitionProperty: 'width', transitionDuration: motion.slow, transitionTimingFunction: 'ease-out' },
+            ]}
+          />
         </View>
         <Text style={w.stepCount}>
           Step {step + 1} of {STEPS.length}
@@ -228,11 +262,20 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       </View>
 
       <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={w.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Text style={w.title} accessibilityRole="header">
-          {current.title}
-        </Text>
-        <Text style={w.text}>{current.text}</Text>
-        <View style={{ marginTop: spacing.mdl }}>{renderStep(current.key)}</View>
+        {/* keyed by step, so each step mounts fresh and drifts in (no animation on first open) */}
+        <Animated.View key={step} entering={dir === 0 ? undefined : dir > 0 ? stepForward : stepBack}>
+          <Text style={w.title} accessibilityRole="header">
+            {current.title}
+          </Text>
+          <Text style={w.text}>{current.text}</Text>
+          {!!current.note && (
+            <View style={w.noteRow}>
+              <Ionicons name="time-outline" size={14} color={colors.accentInk} />
+              <Text style={w.note}>{current.note}</Text>
+            </View>
+          )}
+          <View style={{ marginTop: spacing.mdl }}>{renderStep(current.key)}</View>
+        </Animated.View>
       </ScrollView>
 
       <View style={w.bottom}>
@@ -270,9 +313,18 @@ const w = StyleSheet.create({
   radio: { width: 20, height: 20, borderRadius: radius.full, borderWidth: 2, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center', marginLeft: spacing.smd },
   radioOn: { borderColor: colors.primary },
   radioDot: { width: 10, height: 10, borderRadius: radius.full, backgroundColor: colors.primary },
+  check: { width: 20, height: 20, borderRadius: radius.sm, borderWidth: 2, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center', marginLeft: spacing.smd },
+  checkOn: { borderColor: colors.primary, backgroundColor: colors.primary },
   linkBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.sm, alignSelf: 'flex-start' },
   link: { ...type.label, color: colors.accentInk },
   helper: type.subhead,
+  noteRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm },
+  note: { ...type.caption, color: colors.sub },
+  availRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
+  availPill: { paddingHorizontal: spacing.smd, paddingVertical: spacing.xs, borderRadius: radius.full, backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentLine },
+  availPillNone: { backgroundColor: colors.soft, borderColor: colors.line },
+  availText: { ...type.caption, fontWeight: '600', color: colors.accentInk },
+  availTextNone: { color: colors.sub },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm, paddingTop: spacing.smd, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   totalLabel: type.bodyStrong,
   total: type.title,
