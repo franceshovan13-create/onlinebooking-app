@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { pad } from '../lib/format';
+import { t } from '../lib/i18n';
 import { IconButton } from './IconButton';
 import { colors, radius, spacing, type } from './theme';
 
@@ -21,10 +22,11 @@ type Props = {
   closedWeekdays?: number[]; // 0 = Sunday ... 6 = Saturday
   fullKeys?: Set<string>; // dates with no free time left
   closedKeys?: Set<string>; // one-off closed days (holidays)
+  fullSelectable?: boolean; // full days can still be picked (to join a slot's waitlist)
 };
 
 // A month calendar. Days that cannot be booked are greyed out.
-export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays = [], fullKeys, closedKeys }: Props) {
+export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays = [], fullKeys, closedKeys, fullSelectable }: Props) {
   const min = parseKey(minKey);
   const max = parseKey(maxKey);
   const start = value ? parseKey(value) : min;
@@ -72,7 +74,8 @@ export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays
           if (d === null) return <View key={`b${i}`} style={s.cell} />;
           const key = keyOf(view.y, view.m, d);
           const dow = new Date(view.y, view.m, d).getDay();
-          const unavailable = key < minKey || key > maxKey || closedWeekdays.includes(dow) || !!fullKeys?.has(key) || !!closedKeys?.has(key);
+          const full = !!fullKeys?.has(key);
+          const unavailable = key < minKey || key > maxKey || closedWeekdays.includes(dow) || (full && !fullSelectable) || !!closedKeys?.has(key);
           const selected = value === key;
           return (
             <View key={key} style={s.cell}>
@@ -81,10 +84,10 @@ export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays
                 onPress={() => onChange(key)}
                 style={({ pressed }) => [s.day, pressed && s.dayPressed, selected && s.daySelected]}
                 accessibilityRole="button"
-                accessibilityLabel={`${MONTH_NAMES[view.m]} ${d}`}
+                accessibilityLabel={`${MONTH_NAMES[view.m]} ${d}${full ? `, ${t('fully booked')}` : ''}`}
                 accessibilityState={{ selected, disabled: unavailable }}
               >
-                <Text style={[s.dayText, unavailable && s.dayTextOff, selected && s.dayTextSelected]}>{d}</Text>
+                <Text style={[s.dayText, (unavailable || full) && s.dayTextOff, full && !unavailable && s.dayTextFull, selected && s.dayTextSelected]}>{d}</Text>
                 {key === todayKey && !selected && <View style={s.todayDot} />}
               </Pressable>
             </View>
@@ -92,7 +95,11 @@ export function CalendarPicker({ value, onChange, minKey, maxKey, closedWeekdays
         })}
       </View>
 
-      <Text style={s.legend}>Greyed-out days are past, closed or fully booked.</Text>
+      <Text style={s.legend}>
+        {fullSelectable
+          ? t('Greyed-out days are past or closed. Struck-through days are fully booked; pick one to join the waitlist.')
+          : t('Greyed-out days are past, closed or fully booked.')}
+      </Text>
     </View>
   );
 }
@@ -111,6 +118,7 @@ const s = StyleSheet.create({
   daySelected: { backgroundColor: colors.primary },
   dayText: { fontSize: 15, fontWeight: '500', color: colors.ink },
   dayTextOff: { color: colors.faint },
+  dayTextFull: { color: colors.hint, textDecorationLine: 'line-through' },
   dayTextSelected: { color: colors.onPrimary, fontWeight: '600' },
   todayDot: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2, backgroundColor: colors.accentInk },
   legend: { ...type.caption, textAlign: 'center', marginTop: spacing.sm },

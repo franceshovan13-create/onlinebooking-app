@@ -12,6 +12,7 @@ import { StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
 import { colors, spacing, type } from '../../ui/theme';
 import { HistoryDetail } from './HistoryDetail';
+import { t } from '../../lib/i18n';
 
 type Range = 'any' | 'month' | 'lastMonth' | 'quarter' | 'year';
 
@@ -74,26 +75,26 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
   return (
     <View>
       <ScreenHeader
-        title={isStaff ? 'Finished jobs' : isMechanic ? 'My finished jobs' : 'Service history'}
-        subtitle={isWorker ? 'Completed, cancelled and missed bookings.' : 'Your completed, cancelled and missed bookings.'}
+        title={isStaff ? t('Finished jobs') : isMechanic ? t('My finished jobs') : t('Service history')}
+        subtitle={isWorker ? t('Completed, cancelled and missed bookings.') : t('Your completed, cancelled and missed bookings.')}
       />
 
       <TextField
         icon="search"
-        placeholder={isWorker ? 'Ticket, customer, plate or service' : 'Ticket, service or plate'}
+        placeholder={isWorker ? t('Ticket, customer, plate or service') : t('Ticket, service or plate')}
         value={query}
         onChangeText={setQuery}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
         clearButtonMode="while-editing"
-        accessibilityLabel="Search history"
+        accessibilityLabel={t('Search history')}
       />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipScroll} contentContainerStyle={s.chips}>
-        {isStaff && <Chip label="Unpaid" count={unpaid.length} selected={unpaidOnly} onPress={() => setUnpaidOnly((v) => !v)} />}
+        {isStaff && <Chip label={t('Unpaid')} count={unpaid.length} selected={unpaidOnly} onPress={() => setUnpaidOnly((v) => !v)} />}
         {RANGES.map((x) => (
-          <Chip key={x.key} label={x.label} selected={range === x.key} onPress={() => setRange(x.key)} />
+          <Chip key={x.key} label={t(x.label)} selected={range === x.key} onPress={() => setRange(x.key)} />
         ))}
       </ScrollView>
 
@@ -107,11 +108,11 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
 
       {list.length === 0 ? (
         filtering ? (
-          <EmptyState icon="search-outline" title="No matches" text="Try another search or date range." />
+          <EmptyState icon="search-outline" title={t('No matches')} text={t('Try another search or date range.')} />
         ) : unpaidOnly && isStaff ? (
-          <EmptyState icon="wallet-outline" title="Everything is paid" text="Completed jobs that haven’t been paid will show up here." />
+          <EmptyState icon="wallet-outline" title={t('Everything is paid')} text={t('Completed jobs that haven’t been paid will show up here.')} />
         ) : (
-          <EmptyState icon="receipt-outline" title="Nothing here yet" text="Finished repairs will show up here." />
+          <EmptyState icon="receipt-outline" title={t('Nothing here yet')} text={t('Finished repairs will show up here.')} />
         )
       ) : (
         <ListGroup>
@@ -128,15 +129,15 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
                   <View style={s.right}>
                     <Text style={s.price}>{peso(b.final_price ?? b.price)}</Text>
                     {isWorker && !isPaid(b) ? (
-                      <Text style={s.unpaid}>Unpaid</Text>
+                      <Text style={s.unpaid}>{t('Unpaid')}</Text>
                     ) : review ? (
                       <View style={s.stars}>
                         <Stars value={review.rating} size={12} />
                       </View>
                     ) : isWorker ? (
-                      <Text style={s.done}>Completed</Text>
+                      <Text style={s.done}>{t('Completed')}</Text>
                     ) : (
-                      <Text style={s.rate}>Rate this service</Text>
+                      <Text style={s.rate}>{t('Rate this service')}</Text>
                     )}
                   </View>
                 ) : (

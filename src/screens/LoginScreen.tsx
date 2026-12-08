@@ -2,11 +2,15 @@ import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { signInWithGoogle } from '../lib/auth';
 import { MIN_PASSWORD } from '../lib/constants';
 import { normalizePhone } from '../lib/format';
+import { LANGUAGES, setLang, t, useLang } from '../lib/i18n';
+import type { LegalDoc } from '../lib/legal';
 import { supabase } from '../lib/supabase';
 import { Banner } from '../ui/Banner';
 import { Button } from '../ui/Button';
+import { LegalSheet } from '../ui/LegalSheet';
 import { TextField } from '../ui/TextField';
 import { colors, radius, shadows, spacing, type } from '../ui/theme';
 
@@ -15,7 +19,7 @@ type Mode = 'login' | 'signup' | 'reset';
 // Login, sign up and password reset (one screen, three modes).
 // Reset uses a one-time code from the "Reset Password" email, so it works
 // inside the app without deep links (the email template must show {{ .Token }}).
-export function LoginScreen() {
+export function LoginScreen({ initialError = '' }: { initialError?: string }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [mode, setMode] = useState<Mode>('login');
@@ -28,7 +32,9 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
+  const [legal, setLegal] = useState<LegalDoc | null>(null);
+  const lang = useLang();
   const [info, setInfo] = useState('');
 
   const isSignup = mode === 'signup';
@@ -50,15 +56,15 @@ export function LoginScreen() {
     setBusy(false);
     if (resetError) return setError(resetError.message);
     setResetStep('verify');
-    setInfo(`If ${cleanEmail} has an account, a reset code is on its way. Check your inbox and spam folder.`);
+    setInfo(t('If {email} has an account, a reset code is on its way. Check your inbox and spam folder.', { email: cleanEmail }));
   };
 
   const submitReset = async (cleanEmail: string) => {
     if (resetStep === 'request') return sendResetCode(cleanEmail);
     const token = code.trim();
-    if (!/^\d{6,10}$/.test(token)) return setError('Enter the code from the email.');
-    if (password.length < MIN_PASSWORD) return setError(`Password must be at least ${MIN_PASSWORD} characters.`);
-    if (password !== confirmPassword) return setError('The two passwords do not match.');
+    if (!/^\d{6,10}$/.test(token)) return setError(t('Enter the code from the email.'));
+    if (password.length < MIN_PASSWORD) return setError(t('Password must be at least {n} characters.', { n: MIN_PASSWORD }));
+    if (password !== confirmPassword) return setError(t('The two passwords do not match.'));
 
     setBusy(true);
     const { error: verifyError } = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'recovery' });
@@ -69,7 +75,7 @@ export function LoginScreen() {
     // The code signed the user in; set the new password before the app opens.
     const { error: updateError } = await supabase.auth.updateUser({ password });
     setBusy(false);
-    if (updateError) setError(`${updateError.message} You are logged in; change your password from your profile.`);
+    if (updateError) setError(`${updateError.message} ${t('You are logged in; change your password from your profile.')}`);
   };
 
   const submit = async () => {
@@ -79,36 +85,36 @@ export function LoginScreen() {
 
     const cleanEmail = email.trim().toLowerCase();
     if (isReset) {
-      if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return setError('Enter a valid email address.');
+      if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return setError(t('Enter a valid email address.'));
       return submitReset(cleanEmail);
     }
     if (!cleanEmail || !password) {
-      setError('Enter your email and password.');
+      setError(t('Enter your email and password.'));
       return;
     }
     if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) {
-      setError('Enter a valid email address.');
+      setError(t('Enter a valid email address.'));
       return;
     }
     if (isSignup && fullName.trim().length < 2) {
-      setError('Enter your full name.');
+      setError(t('Enter your full name.'));
       return;
     }
     const cleanPhone = normalizePhone(phone);
     if (isSignup && !cleanPhone) {
-      setError('Enter a valid mobile number, e.g. 0917 123 4567.');
+      setError(t('Enter a valid mobile number, e.g. 0917 123 4567.'));
       return;
     }
     if (isSignup && address.trim().length < 5) {
-      setError('Enter your address (barangay, city).');
+      setError(t('Enter your address (barangay, city).'));
       return;
     }
     if (isSignup && password.length < MIN_PASSWORD) {
-      setError(`Password must be at least ${MIN_PASSWORD} characters.`);
+      setError(t('Password must be at least {n} characters.', { n: MIN_PASSWORD }));
       return;
     }
     if (isSignup && password !== confirmPassword) {
-      setError('The two passwords do not match.');
+      setError(t('The two passwords do not match.'));
       return;
     }
 
@@ -123,7 +129,7 @@ export function LoginScreen() {
         setError(signUpError.message);
       } else if (!data.session) {
         switchMode('login');
-        setInfo('Account created. Check your email to confirm it, then log in.');
+        setInfo(t('Account created. Check your email to confirm it, then log in.'));
       }
     } else {
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -131,6 +137,19 @@ export function LoginScreen() {
         password,
       });
       if (signInError) setError(signInError.message);
+    }
+    setBusy(false);
+  };
+
+  const google = async () => {
+    if (busy) return;
+    setError('');
+    setInfo('');
+    setBusy(true);
+    try {
+      await signInWithGoogle();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('Google sign-in failed. Please try again.'));
     }
     setBusy(false);
   };
@@ -152,7 +171,7 @@ export function LoginScreen() {
             <View style={s.heroInner}>
               <View style={s.topRow}>
                 {isSignup || isReset ? (
-                  <Pressable onPress={() => switchMode('login')} accessibilityRole="button" accessibilityLabel="Back to log in" hitSlop={6}>
+                  <Pressable onPress={() => switchMode('login')} accessibilityRole="button" accessibilityLabel={t('Back to log in')} hitSlop={6}>
                     {({ pressed }) => (
                       <View style={[s.backButton, pressed && { opacity: 0.7 }]}>
                         <Ionicons name="arrow-back" size={20} color={colors.onPrimary} />
@@ -168,16 +187,16 @@ export function LoginScreen() {
 
               <Text style={s.brand}>MotoCare · C-19 Motor Shop</Text>
               <Text style={s.title} accessibilityRole="header">
-                {isSignup ? 'Create your account' : isReset ? 'Reset your password' : 'Welcome back'}
+                {isSignup ? t('Create your account') : isReset ? t('Reset your password') : t('Welcome back')}
               </Text>
               <Text style={s.subtitle}>
                 {isSignup
-                  ? 'Sign up to book repairs and track their progress.'
+                  ? t('Sign up to book repairs and track their progress.')
                   : isReset
                     ? resetStep === 'request'
-                      ? "Enter your account's email and we'll send you a reset code."
-                      : 'Enter the code from the email and choose a new password.'
-                    : 'Log in to book a repair and follow its progress.'}
+                      ? t("Enter your account's email and we'll send you a reset code.")
+                      : t('Enter the code from the email and choose a new password.')
+                    : t('Log in to book a repair and follow its progress.')}
               </Text>
             </View>
           </View>
@@ -186,11 +205,11 @@ export function LoginScreen() {
           <View style={s.cardWrap}>
             <View style={s.card}>
               {isSignup && (
-                <TextField label="Full name" icon="person-outline" value={fullName} onChangeText={setFullName} placeholder="Juan Dela Cruz" autoCapitalize="words" autoCorrect={false} maxLength={60} />
+                <TextField label={t('Full name')} icon="person-outline" value={fullName} onChangeText={setFullName} placeholder="Juan Dela Cruz" autoCapitalize="words" autoCorrect={false} maxLength={60} />
               )}
               {!(isReset && resetStep === 'verify') && (
                 <TextField
-                  label="Email"
+                  label={t('Email')}
                   icon="mail-outline"
                   value={email}
                   onChangeText={setEmail}
@@ -205,7 +224,7 @@ export function LoginScreen() {
               {isSignup && (
                 <>
                   <TextField
-                    label="Mobile number"
+                    label={t('Mobile number')}
                     icon="call-outline"
                     value={phone}
                     onChangeText={setPhone}
@@ -215,11 +234,11 @@ export function LoginScreen() {
                     maxLength={16}
                   />
                   <TextField
-                    label="Address"
+                    label={t('Address')}
                     icon="home-outline"
                     value={address}
                     onChangeText={setAddress}
-                    placeholder="House no., street, barangay, city"
+                    placeholder={t('House no., street, barangay, city')}
                     autoCapitalize="words"
                     autoComplete="street-address"
                     maxLength={200}
@@ -228,22 +247,22 @@ export function LoginScreen() {
               )}
               {isReset && resetStep === 'verify' && (
                 <TextField
-                  label="Reset code"
+                  label={t('Reset code')}
                   icon="key-outline"
                   value={code}
-                  onChangeText={(t) => setCode(t.replace(/[^0-9]/g, ''))}
-                  placeholder="Code from the email"
+                  onChangeText={(v) => setCode(v.replace(/[^0-9]/g, ''))}
+                  placeholder={t('Code from the email')}
                   keyboardType="number-pad"
                   maxLength={10}
                 />
               )}
               {!(isReset && resetStep === 'request') && (
                 <TextField
-                  label={isReset ? 'New password' : 'Password'}
+                  label={isReset ? t('New password') : t('Password')}
                   icon="lock-closed-outline"
                   value={password}
                   onChangeText={setPassword}
-                  placeholder={isSignup || isReset ? `At least ${MIN_PASSWORD} characters` : 'Your password'}
+                  placeholder={isSignup || isReset ? t('At least {n} characters', { n: MIN_PASSWORD }) : t('Your password')}
                   secure
                   autoCapitalize="none"
                   onSubmitEditing={isSignup || isReset ? undefined : submit}
@@ -251,16 +270,16 @@ export function LoginScreen() {
               )}
               {mode === 'login' && (
                 <Pressable onPress={() => switchMode('reset')} style={s.forgot} accessibilityRole="button" hitSlop={4}>
-                  <Text style={s.bottomLink}>Forgot password?</Text>
+                  <Text style={s.bottomLink}>{t('Forgot password?')}</Text>
                 </Pressable>
               )}
               {(isSignup || (isReset && resetStep === 'verify')) && (
                 <TextField
-                  label="Confirm password"
+                  label={t('Confirm password')}
                   icon="lock-closed-outline"
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
-                  placeholder="Type it again"
+                  placeholder={t('Type it again')}
                   secure
                   autoCapitalize="none"
                   onSubmitEditing={submit}
@@ -271,7 +290,7 @@ export function LoginScreen() {
               {!!info && <Banner type="ok" text={info} style={{ marginBottom: spacing.md }} />}
 
               <Button
-                title={isSignup ? 'Create account' : isReset ? (resetStep === 'request' ? 'Send reset code' : 'Set new password') : 'Log in'}
+                title={isSignup ? t('Create account') : isReset ? (resetStep === 'request' ? t('Send reset code') : t('Set new password')) : t('Log in')}
                 variant="brand"
                 size="lg"
                 block
@@ -279,30 +298,64 @@ export function LoginScreen() {
                 onPress={submit}
                 style={{ marginTop: spacing.xs }}
               />
+
+              {!isReset && (
+                <>
+                  <View style={s.orRow}>
+                    <View style={s.orLine} />
+                    <Text style={s.orText}>{t('or')}</Text>
+                    <View style={s.orLine} />
+                  </View>
+                  <Button title={t('Continue with Google')} icon="logo-google" variant="outline" size="lg" block disabled={busy} onPress={google} />
+                </>
+              )}
+
+              {isSignup && (
+                <Text style={s.consent}>
+                  {t('By creating an account you agree to the')}{' '}
+                  <Text style={s.consentLink} onPress={() => setLegal('terms')} accessibilityRole="link">
+                    {t('Terms of Use')}
+                  </Text>{' '}
+                  {t('and')}{' '}
+                  <Text style={s.consentLink} onPress={() => setLegal('privacy')} accessibilityRole="link">
+                    {t('Privacy Notice')}
+                  </Text>
+                  .
+                </Text>
+              )}
             </View>
           </View>
 
           <View style={s.footer}>
             {isReset && resetStep === 'verify' && (
               <View style={s.bottomRow}>
-                <Text style={s.bottomText}>No email? </Text>
+                <Text style={s.bottomText}>{t('No email?')} </Text>
                 <Pressable onPress={() => sendResetCode(email.trim().toLowerCase())} disabled={busy} accessibilityRole="button" hitSlop={8}>
-                  <Text style={s.bottomLink}>Send a new code</Text>
+                  <Text style={s.bottomLink}>{t('Send a new code')}</Text>
                 </Pressable>
               </View>
             )}
 
             {!isReset && (
               <View style={s.bottomRow}>
-                <Text style={s.bottomText}>{isSignup ? 'Already have an account? ' : "Don't have an account? "}</Text>
+                <Text style={s.bottomText}>{isSignup ? t('Already have an account?') : t("Don't have an account?")} </Text>
                 <Pressable onPress={() => switchMode(isSignup ? 'login' : 'signup')} accessibilityRole="button" hitSlop={8}>
-                  <Text style={s.bottomLink}>{isSignup ? 'Log in' : 'Sign up'}</Text>
+                  <Text style={s.bottomLink}>{isSignup ? t('Log in') : t('Sign up')}</Text>
                 </Pressable>
               </View>
             )}
+
+            <View style={s.langRow}>
+              {LANGUAGES.map((l) => (
+                <Pressable key={l.key} onPress={() => setLang(l.key)} accessibilityRole="button" accessibilityState={{ selected: lang === l.key }} hitSlop={8}>
+                  <Text style={[s.langText, lang === l.key && s.langOn]}>{l.label}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <LegalSheet doc={legal} onClose={() => setLegal(null)} />
     </View>
   );
 }
@@ -341,4 +394,12 @@ const s = StyleSheet.create({
   bottomRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: spacing.lg },
   bottomText: type.subhead,
   bottomLink: { ...type.label, fontSize: 14, color: colors.accentInk },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd, marginVertical: spacing.md },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
+  orText: type.caption,
+  consent: { ...type.caption, color: colors.sub, textAlign: 'center', marginTop: spacing.md, lineHeight: 18 },
+  consentLink: { color: colors.accentInk, fontWeight: '600' },
+  langRow: { flexDirection: 'row', justifyContent: 'center', gap: spacing.lg, marginTop: spacing.md },
+  langText: { ...type.caption, fontWeight: '600', color: colors.sub },
+  langOn: { color: colors.accentInk, textDecorationLine: 'underline' },
 });

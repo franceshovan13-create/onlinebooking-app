@@ -1,14 +1,16 @@
 -- =============================================================================
 -- MotoCare database schema (Supabase / Postgres 17)
 --
--- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-07
--- after migrations 20261206120000 .. 20261207170000 were applied.
+-- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-08
+-- after migrations 20261206120000 .. 20261208130400 were applied.
 -- Use it to rebuild the database from scratch in the Supabase SQL Editor.
 -- Day-to-day changes go in supabase/migrations/, not here.
 --
 -- !!! WARNING: running this script DROPS and recreates every MotoCare table.
--- !!! ALL bookings, parts and labour, ratings, motorcycles, notifications,
--- !!! services, closed days, shop settings and profiles are lost.
+-- !!! ALL bookings, parts and labour, ratings, messages, waitlist entries,
+-- !!! payment sessions, the audit log, motorcycles, notifications, services,
+-- !!! closed days, shop settings and profiles are lost. (Profile photos in the
+-- !!! avatars Storage bucket are kept.)
 -- !!! (auth.users accounts are kept; see section 8 to recreate their profiles.)
 --
 -- Keep in sync with src/lib/constants.ts:
@@ -18,8 +20,11 @@
 --   CLOSED_WEEKDAYS     <-> shop_closed_weekdays()
 --   SERVICE_INTERVAL_KM <-> after_booking_change() "+ 3000"
 --
--- After running: deploy the send-notification-email Edge Function and set its
--- GMAIL_USER / GMAIL_APP_PASSWORD secrets (see section 3, notifications).
+-- After running: deploy the Edge Functions in supabase/functions/ (see the
+-- README for JWT settings) and set their secrets: GMAIL_USER /
+-- GMAIL_APP_PASSWORD (send-notification-email), PAYMONGO_SECRET_KEY
+-- (create-payment), PAYMONGO_WEBHOOK_SECRET and optional APP_WEB_ORIGINS
+-- (paymongo-webhook).
 -- =============================================================================
 
 
@@ -31,6 +36,10 @@ create extension if not exists pg_cron with schema pg_catalog;
 
 drop trigger if exists on_auth_user_created on auth.users;
 
+drop table if exists public.audit_log        cascade;
+drop table if exists public.slot_waitlist    cascade;
+drop table if exists public.payment_sessions cascade;
+drop table if exists public.booking_messages cascade;
 drop table if exists public.booking_reviews cascade;
 drop table if exists public.booking_items   cascade;
 drop table if exists public.shop_settings cascade;
@@ -64,6 +73,18 @@ drop function if exists public.update_my_name(text)               cascade;
 drop function if exists public.update_my_contact(text, text)      cascade;
 drop function if exists public.mark_notifications_read()          cascade;
 drop function if exists public.set_user_role(uuid, text)          cascade;
+drop function if exists public.prepare_message()                  cascade;
+drop function if exists public.after_message()                    cascade;
+drop function if exists public.audit_row()                        cascade;
+drop function if exists public.record_online_payment(text, text, text, numeric) cascade;
+drop function if exists public.update_my_avatar(text)             cascade;
+drop function if exists public.delete_account_data(uuid)          cascade;
+drop function if exists public.prepare_waitlist()                 cascade;
+drop function if exists public.after_booking_waitlist()           cascade;
+drop policy if exists "avatars read own"   on storage.objects;
+drop policy if exists "avatars insert own" on storage.objects;
+drop policy if exists "avatars update own" on storage.objects;
+drop policy if exists "avatars delete own" on storage.objects;
 
 
 -- -----------------------------------------------------------------------------
@@ -80,6 +101,8 @@ create table public.profiles (
   role        text        not null default 'customer' check (role in ('customer', 'staff', 'mechanic')),
   phone       text        not null default '' check (phone = '' or phone ~ '^09[0-9]{9}$'),
   address     text        not null default '' check (char_length(address) <= 200),
+  avatar_path text        not null default ''  -- profile photo in the avatars bucket (<user id>/<file>), set by update_my_avatar()
+                          check (avatar_path = '' or avatar_path ~ '^[0-9a-f-]{36}/[A-Za-z0-9._-]{1,80}$'),
   created_at  timestamptz not null default now()
 );
 
@@ -128,9 +151,10 @@ create table public.bookings (
   walk_in_plate         text          not null default '' check (char_length(walk_in_plate) <= 15),
   booked_by             uuid          references public.profiles (id) on delete set null,  -- filled by prepare_booking()
   reminded_at           timestamptz,                                                       -- set by send_appointment_reminders()
-  payment_method        text          not null default '' check (payment_method in ('', 'cash', 'gcash', 'card', 'other')),  -- '' = unpaid
+  payment_method        text          not null default '' check (payment_method in ('', 'cash', 'gcash', 'maya', 'card', 'other')),  -- '' = unpaid
   paid_at               timestamptz,                                                       -- set by guard_booking_update()
   paid_by               uuid          references public.profiles (id) on delete set null,  -- set by guard_booking_update()
+  payment_ref           text          not null default '',                                 -- PayMongo payment id when paid online
   created_at            timestamptz   not null default now(),
   updated_at            timestamptz   not null default now(),
   -- a registered customer with one of their motorcycles, or a guest with their details typed in
@@ -170,6 +194,7 @@ create table public.notifications (
                              check (email_status in ('pending', 'sending', 'sent', 'failed', 'skipped')),
   email_sent_at  timestamptz,
   email_error    text,
+  kind           text        not null default '' check (kind in ('', 'message', 'waitlist')),  -- what tapping it opens: the booking, its messages, Book
   created_at     timestamptz not null default now()
 );
 
@@ -227,6 +252,67 @@ create table public.booking_reviews (
 );
 
 create index booking_reviews_customer_idx on public.booking_reviews (customer_id);
+
+-- Conversation on a booking between the customer, the front desk and the
+-- assigned mechanic (prepare_message() / after_message()).
+create table public.booking_messages (
+  id          uuid        primary key default gen_random_uuid(),
+  booking_id  uuid        not null references public.bookings (id) on delete cascade,
+  sender_id   uuid        default auth.uid() references public.profiles (id) on delete set null,  -- set by prepare_message()
+  body        text        not null check (char_length(body) between 1 and 1000),
+  created_at  timestamptz not null default now()
+);
+
+create index booking_messages_booking_idx on public.booking_messages (booking_id, created_at);
+create index booking_messages_sender_idx  on public.booking_messages (sender_id);
+
+-- PayMongo checkout sessions (written by the create-payment and
+-- paymongo-webhook Edge Functions with the service role).
+create table public.payment_sessions (
+  id           text          primary key,  -- PayMongo checkout session id (cs_...)
+  booking_id   uuid          not null references public.bookings (id) on delete cascade,
+  customer_id  uuid          references public.profiles (id) on delete set null,
+  amount       numeric(10,2) not null check (amount > 0),
+  status       text          not null default 'open' check (status in ('open', 'paid')),
+  payment_id   text          not null default '',
+  method       text          not null default '',
+  created_at   timestamptz   not null default now(),
+  paid_at      timestamptz
+);
+
+create index payment_sessions_booking_idx  on public.payment_sessions (booking_id);
+create index payment_sessions_customer_idx on public.payment_sessions (customer_id);
+
+-- Customers waiting for a full time slot to open (prepare_waitlist() /
+-- after_booking_waitlist()).
+create table public.slot_waitlist (
+  id            uuid        primary key default gen_random_uuid(),
+  customer_id   uuid        not null default auth.uid() references public.profiles (id) on delete cascade,
+  service_date  date        not null,
+  time_slot     text        not null,
+  created_at    timestamptz not null default now(),
+  unique (customer_id, service_date, time_slot)
+);
+
+create index slot_waitlist_slot_idx on public.slot_waitlist (service_date, time_slot);
+
+-- Every change to bookings, items, services, settings, closed days and roles
+-- (audit_row()); changes holds {column: [old, new]} for updates and a copy of
+-- the row for inserts and deletes. actor_id null = the system. Staff read it.
+create table public.audit_log (
+  id          bigint      generated always as identity primary key,
+  table_name  text        not null,
+  row_id      text        not null,
+  booking_id  uuid,                  -- the booking the change belongs to (no foreign key: kept after a delete)
+  actor_id    uuid        references public.profiles (id) on delete set null,
+  action      text        not null check (action in ('insert', 'update', 'delete')),
+  changes     jsonb       not null default '{}'::jsonb,
+  created_at  timestamptz not null default now()
+);
+
+create index audit_log_booking_idx on public.audit_log (booking_id, created_at) where booking_id is not null;
+create index audit_log_created_idx on public.audit_log (created_at desc);
+create index audit_log_actor_idx   on public.audit_log (actor_id);
 
 
 -- -----------------------------------------------------------------------------
@@ -556,9 +642,14 @@ declare
   rescheduled boolean;
   waiting     integer;
 begin
-  -- SQL editor / service role / cron: no checks.
+  -- SQL editor / service role / cron: no checks. updated_at is a closed job's
+  -- completion time, so it only moves while the job is open or its status changes.
   if uid is null then
-    new.updated_at := now();
+    if old.status in ('Completed', 'Cancelled', 'No-show') and new.status = old.status then
+      new.updated_at := old.updated_at;
+    else
+      new.updated_at := now();
+    end if;
     return new;
   end if;
 
@@ -601,6 +692,9 @@ begin
       raise exception 'Payments are recorded once the job is completed';
     end if;
     if new.payment_method = '' then
+      if old.payment_ref <> '' then
+        raise exception 'This job was paid online. Refunds are made in the PayMongo dashboard.';
+      end if;
       new.paid_at := null;
       new.paid_by := null;
     elsif old.payment_method = '' then
@@ -757,7 +851,8 @@ begin
         new.customer_id,
         new.id,
         'Payment received for ' || new.ticket || ': ₱' || to_char(coalesce(new.final_price, new.price), 'FM999,999,990.00')
-          || case new.payment_method when 'cash' then ' (cash)' when 'gcash' then ' (GCash)' when 'card' then ' (card)' else '' end
+          || case new.payment_method when 'cash' then ' (cash)' when 'gcash' then ' (GCash)' when 'maya' then ' (Maya)' when 'card' then ' (card)' else '' end
+          || case when new.payment_ref <> '' then ', paid online' else '' end
           || '. Thank you!'
       );
     end if;
@@ -1138,6 +1233,215 @@ create trigger booking_reviews_after
   for each row execute function public.after_review();
 
 
+-- BEFORE / AFTER INSERT on booking_messages: the sender is the signed-in
+-- user, the conversation closes 30 days after the job is closed, and the
+-- others on the booking are notified (kind 'message').
+create or replace function public.prepare_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare b public.bookings%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  select * into b from public.bookings where id = new.booking_id;
+  if not found then
+    raise exception 'Booking not found';
+  end if;
+  if b.status in ('Completed', 'Cancelled', 'No-show') and b.updated_at < now() - interval '30 days' then
+    raise exception 'This conversation is closed. Book again or visit the shop.';
+  end if;
+  new.sender_id  := auth.uid();
+  new.body       := trim(new.body);
+  new.created_at := now();
+  if char_length(new.body) = 0 then
+    raise exception 'Type a message';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger booking_messages_prepare
+  before insert on public.booking_messages
+  for each row execute function public.prepare_message();
+
+create or replace function public.after_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  b         public.bookings%rowtype;
+  sender    public.profiles%rowtype;
+  preview   text := case when char_length(new.body) > 80 then left(new.body, 77) || '...' else new.body end;
+  subject   text;
+begin
+  select * into b from public.bookings where id = new.booking_id;
+  select * into sender from public.profiles where id = new.sender_id;
+  subject := case when sender.role = 'customer' then coalesce(nullif(sender.full_name, ''), 'The customer') else 'C-19 Motor Shop' end
+             || ' on ' || b.ticket || ': ' || preview;
+
+  insert into public.notifications (user_id, booking_id, subject, kind)
+  select p.id, b.id, subject, 'message'
+  from public.profiles p
+  where p.id <> new.sender_id
+    and (p.id = b.customer_id
+         or p.id = b.assigned_mechanic_id
+         or (p.role = 'staff' and sender.role <> 'staff'));
+  return null;
+end;
+$$;
+
+create trigger booking_messages_after
+  after insert on public.booking_messages
+  for each row execute function public.after_message();
+
+-- BEFORE INSERT on slot_waitlist: own entries, valid future slot, at most 10.
+create or replace function public.prepare_waitlist()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  new.customer_id := auth.uid();
+  new.created_at  := now();
+  perform public.check_booking_slot(new.service_date, new.time_slot, public.shop_today() + 1);
+  if (select count(*) from public.slot_waitlist
+       where customer_id = new.customer_id and service_date > public.shop_today()) >= 10 then
+    raise exception 'You are already waiting for 10 times. Remove one first.';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger slot_waitlist_prepare
+  before insert on public.slot_waitlist
+  for each row execute function public.prepare_waitlist();
+
+-- AFTER INSERT/UPDATE on bookings: notify the waitlist when a future slot
+-- frees up; drop the booker's own entry for the slot they took.
+create or replace function public.after_booking_waitlist()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.customer_id is not null then
+    delete from public.slot_waitlist
+     where customer_id = new.customer_id
+       and service_date = new.service_date
+       and time_slot = new.time_slot;
+  end if;
+
+  if tg_op = 'UPDATE'
+     and old.status in ('Pending', 'In Progress', 'Delayed')
+     and (new.status not in ('Pending', 'In Progress', 'Delayed')
+          or new.service_date is distinct from old.service_date
+          or new.time_slot is distinct from old.time_slot)
+     and old.service_date > public.shop_today() then
+    with freed as (
+      delete from public.slot_waitlist
+       where service_date = old.service_date
+         and time_slot = old.time_slot
+         and customer_id is distinct from old.customer_id
+      returning customer_id
+    )
+    insert into public.notifications (user_id, booking_id, subject, kind)
+    select customer_id, null,
+           'A spot opened on ' || to_char(old.service_date, 'Mon FMDD') || ', ' || old.time_slot
+             || '. Book it now before someone else does.',
+           'waitlist'
+    from freed;
+  end if;
+  return null;
+end;
+$$;
+
+create trigger bookings_waitlist
+  after insert or update on public.bookings
+  for each row execute function public.after_booking_waitlist();
+
+-- Audit log (trigger arguments = columns to leave out).
+create or replace function public.audit_row()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  o     jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  n     jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+  rec   jsonb := coalesce(n, o);
+  skip  text[] := coalesce(tg_argv::text[], '{}');
+  diff  jsonb;
+begin
+  if tg_op = 'UPDATE' then
+    select coalesce(jsonb_object_agg(k.key, jsonb_build_array(o -> k.key, n -> k.key)), '{}'::jsonb)
+      into diff
+      from jsonb_object_keys(n) as k(key)
+     where (o -> k.key) is distinct from (n -> k.key)
+       and not (k.key = any (skip));
+    if diff = '{}'::jsonb then
+      return null;
+    end if;
+  else
+    diff := rec - skip;
+  end if;
+
+  insert into public.audit_log (table_name, row_id, booking_id, actor_id, action, changes)
+  values (
+    tg_table_name,
+    coalesce(rec ->> 'id', rec ->> 'day', ''),
+    case tg_table_name
+      when 'bookings'      then (rec ->> 'id')::uuid
+      when 'booking_items' then (rec ->> 'booking_id')::uuid
+    end,
+    -- the actor may be a user whose profile no longer exists
+    (select id from public.profiles where id = auth.uid()),
+    lower(tg_op),
+    diff
+  );
+  return null;
+end;
+$$;
+
+create trigger bookings_audit
+  after insert or update or delete on public.bookings
+  for each row execute function public.audit_row('updated_at', 'reminded_at');
+
+create trigger booking_items_audit
+  after insert or update or delete on public.booking_items
+  for each row execute function public.audit_row();
+
+create trigger services_audit
+  after insert or update or delete on public.services
+  for each row execute function public.audit_row();
+
+create trigger shop_settings_audit
+  after update on public.shop_settings
+  for each row execute function public.audit_row('updated_at');
+
+create trigger shop_closures_audit
+  after insert or delete on public.shop_closures
+  for each row execute function public.audit_row();
+
+-- Only role changes are logged for profiles (names and contact details are the user's own business).
+create trigger profiles_role_audit
+  after update of role on public.profiles
+  for each row
+  when (old.role is distinct from new.role)
+  execute function public.audit_row('full_name', 'email', 'phone', 'address', 'created_at', 'avatar_path');
+
+
 -- -----------------------------------------------------------------------------
 -- 4. RPC functions (called from the app via supabase.rpc)
 -- -----------------------------------------------------------------------------
@@ -1234,6 +1538,132 @@ begin
 end;
 $$;
 
+-- Profile photo: '' or a file in the caller's own avatars folder.
+create or replace function public.update_my_avatar(new_path text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  new_path := coalesce(new_path, '');
+  if new_path <> '' and split_part(new_path, '/', 1) <> auth.uid()::text then
+    raise exception 'That photo does not belong to you';
+  end if;
+  update public.profiles set avatar_path = new_path where id = auth.uid();
+end;
+$$;
+
+-- Service role only (paymongo-webhook): marks a booking paid online. Idempotent.
+create or replace function public.record_online_payment(session_id text, pay_id text, pay_method text, paid_amount numeric)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  s     public.payment_sessions%rowtype;
+  b     public.bookings%rowtype;
+  m     text := case pay_method when 'gcash' then 'gcash' when 'paymaya' then 'maya' when 'card' then 'card' else 'other' end;
+  label text;
+begin
+  select * into s from public.payment_sessions where id = session_id for update;
+  if not found then
+    raise exception 'Unknown checkout session %', session_id;
+  end if;
+  if s.status = 'paid' then
+    return;
+  end if;
+
+  update public.payment_sessions
+     set status = 'paid', payment_id = coalesce(pay_id, ''), method = m, paid_at = now()
+   where id = session_id;
+
+  select * into b from public.bookings where id = s.booking_id for update;
+  label := b.ticket || ': ₱' || to_char(paid_amount, 'FM999,999,990.00')
+           || case m when 'gcash' then ' by GCash' when 'maya' then ' by Maya' when 'card' then ' by card' else '' end;
+
+  if b.payment_method <> '' then
+    -- Paid twice (at the counter and online): staff refund one of them.
+    insert into public.notifications (user_id, booking_id, subject)
+    select p.id, b.id, 'Online payment received for ' || label || ', but the job was already marked paid. Refund one payment in PayMongo.'
+    from public.profiles p where p.role = 'staff';
+    return;
+  end if;
+
+  update public.bookings
+     set payment_method = m, paid_at = now(), paid_by = null, payment_ref = coalesce(pay_id, '')
+   where id = b.id;
+
+  insert into public.notifications (user_id, booking_id, subject)
+  select p.id, b.id, 'Paid online: ' || label
+  from public.profiles p where p.role = 'staff';
+end;
+$$;
+
+-- Service role only (delete-account): refuses staff, open repairs, unpaid jobs
+-- and mechanics with open jobs; cancels pending bookings and keeps past jobs
+-- without the person ("Deleted account"). The function then deletes the login.
+create or replace function public.delete_account_data(target uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  p public.profiles%rowtype;
+  who text;
+begin
+  select * into p from public.profiles where id = target for update;
+  if not found then
+    raise exception 'Account not found';
+  end if;
+  who := coalesce(nullif(p.full_name, ''), p.email);
+
+  if p.role = 'staff' then
+    raise exception 'Staff accounts cannot be deleted from the app. Ask the shop owner.';
+  end if;
+  if exists (select 1 from public.bookings where customer_id = target and status in ('In Progress', 'Delayed')) then
+    raise exception 'Your motorcycle is still being repaired. You can delete your account once the job is finished and paid.';
+  end if;
+  if exists (select 1 from public.bookings where customer_id = target and status = 'Completed' and payment_method = '') then
+    raise exception 'You have a repair that is not paid yet. Please settle it first, then delete your account.';
+  end if;
+  if exists (select 1 from public.bookings where assigned_mechanic_id = target and status in ('Pending', 'In Progress', 'Delayed')) then
+    raise exception 'You still have open jobs assigned to you. Ask the front desk to reassign them first.';
+  end if;
+
+  -- Tell the front desk about upcoming bookings that are being cancelled.
+  insert into public.notifications (user_id, booking_id, subject)
+  select s.id, b.id, who || ' deleted their account; booking ' || b.ticket || ' ('
+         || to_char(b.service_date, 'Mon FMDD') || ', ' || b.time_slot || ') was cancelled'
+  from public.bookings b
+  cross join public.profiles s
+  where b.customer_id = target and b.status = 'Pending' and s.role = 'staff';
+
+  update public.bookings
+     set status = 'Cancelled', cancel_reason = 'Customer deleted their account'
+   where customer_id = target and status = 'Pending';
+
+  -- Keep past jobs for the shop's records, without the person.
+  update public.bookings b
+     set walk_in_name  = 'Deleted account',
+         walk_in_phone = '',
+         walk_in_bike  = left(m.model, 60),
+         walk_in_plate = left(m.plate, 15),
+         notes         = '',
+         customer_id   = null,
+         motorcycle_id = null
+    from public.motorcycles m
+   where m.id = b.motorcycle_id and b.customer_id = target;
+
+  delete from public.booking_messages where sender_id = target;
+end;
+$$;
+
 
 -- -----------------------------------------------------------------------------
 -- 5. Privileges
@@ -1277,6 +1707,18 @@ revoke execute on function public.after_booking_item()            from public, a
 revoke execute on function public.prepare_review()                from public, anon, authenticated;
 revoke execute on function public.after_review()                  from public, anon, authenticated;
 revoke execute on function public.enforce_slot_capacity()         from public, anon, authenticated;
+revoke execute on function public.prepare_message()               from public, anon, authenticated;
+revoke execute on function public.after_message()                 from public, anon, authenticated;
+revoke execute on function public.prepare_waitlist()              from public, anon, authenticated;
+revoke execute on function public.after_booking_waitlist()        from public, anon, authenticated;
+revoke execute on function public.audit_row()                     from public, anon, authenticated;
+
+revoke execute on function public.update_my_avatar(text)          from public, anon;
+grant  execute on function public.update_my_avatar(text)          to authenticated, service_role;
+revoke execute on function public.record_online_payment(text, text, text, numeric) from public, anon, authenticated;
+grant  execute on function public.record_online_payment(text, text, text, numeric) to service_role;
+revoke execute on function public.delete_account_data(uuid)       from public, anon, authenticated;
+grant  execute on function public.delete_account_data(uuid)       to service_role;
 
 revoke all on public.profiles, public.services, public.motorcycles, public.bookings, public.notifications, public.shop_closures,
               public.booking_items, public.booking_reviews from anon;
@@ -1286,6 +1728,22 @@ grant  all on public.profiles, public.services, public.motorcycles, public.booki
 revoke all on public.shop_settings from anon;
 grant  select, update on public.shop_settings to authenticated;
 grant  all on public.shop_settings to service_role;
+
+revoke all on public.booking_messages from anon;
+grant  select, insert on public.booking_messages to authenticated;
+grant  all on public.booking_messages to service_role;
+
+revoke all on public.payment_sessions from anon, authenticated;
+grant  select on public.payment_sessions to authenticated;
+grant  all on public.payment_sessions to service_role;
+
+revoke all on public.slot_waitlist from anon;
+grant  select, insert, delete on public.slot_waitlist to authenticated;
+grant  all on public.slot_waitlist to service_role;
+
+revoke all on public.audit_log from anon, authenticated;
+grant  select on public.audit_log to authenticated;
+grant  all on public.audit_log to service_role;
 
 
 -- -----------------------------------------------------------------------------
@@ -1301,6 +1759,10 @@ alter table public.shop_closures enable row level security;
 alter table public.shop_settings enable row level security;
 alter table public.booking_items   enable row level security;
 alter table public.booking_reviews enable row level security;
+alter table public.booking_messages enable row level security;
+alter table public.payment_sessions enable row level security;
+alter table public.slot_waitlist    enable row level security;
+alter table public.audit_log        enable row level security;
 
 -- profiles: read self; staff read all; mechanics read the customers of their
 -- assigned jobs. Updates only via update_my_name() / update_my_contact() /
@@ -1483,15 +1945,93 @@ create policy "reviews insert own" on public.booking_reviews
   for insert to authenticated
   with check (customer_id = (select auth.uid()));
 
+-- booking_messages: anyone who can read the booking reads and writes its
+-- conversation. No updates or deletes.
+create policy "messages read" on public.booking_messages
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.bookings b
+      where b.id = booking_messages.booking_id
+        and (b.customer_id = (select auth.uid())
+             or b.assigned_mechanic_id = (select auth.uid())
+             or (select public.is_staff()))
+    )
+  );
+
+create policy "messages insert" on public.booking_messages
+  for insert to authenticated
+  with check (
+    sender_id = (select auth.uid())
+    and exists (
+      select 1 from public.bookings b
+      where b.id = booking_messages.booking_id
+        and (b.customer_id = (select auth.uid())
+             or b.assigned_mechanic_id = (select auth.uid())
+             or (select public.is_staff()))
+    )
+  );
+
+-- payment_sessions: the customer reads their own, staff read all; written by the Edge Functions.
+create policy "payment sessions read" on public.payment_sessions
+  for select to authenticated
+  using (customer_id = (select auth.uid()) or (select public.is_staff()));
+
+-- slot_waitlist: customers manage their own entries; staff read all.
+create policy "waitlist read" on public.slot_waitlist
+  for select to authenticated
+  using (customer_id = (select auth.uid()) or (select public.is_staff()));
+
+create policy "waitlist insert own" on public.slot_waitlist
+  for insert to authenticated
+  with check (customer_id = (select auth.uid()));
+
+create policy "waitlist delete own" on public.slot_waitlist
+  for delete to authenticated
+  using (customer_id = (select auth.uid()));
+
+-- audit_log: staff read; written by triggers only.
+create policy "audit staff read" on public.audit_log
+  for select to authenticated
+  using ((select public.is_staff()));
+
+-- Storage: profile photos in the public avatars bucket; users write only in
+-- their own folder (<user id>/...).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+create policy "avatars read own" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create policy "avatars insert own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create policy "avatars update own" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create policy "avatars delete own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+
 
 -- -----------------------------------------------------------------------------
 -- 7. Realtime (useAppData.ts subscribes to these tables) and scheduled jobs
 -- -----------------------------------------------------------------------------
-alter publication supabase_realtime add table public.bookings, public.notifications, public.booking_items, public.booking_reviews;
+alter publication supabase_realtime add table public.bookings, public.notifications, public.booking_items, public.booking_reviews,
+  public.booking_messages;
 
 -- Day-before reminders: 08:00 UTC = 4:00 PM in Manila. Scheduling under the
 -- same name replaces the job.
 select cron.schedule('appointment-reminders', '0 8 * * *', $$select public.send_appointment_reminders()$$);
+
+-- Waitlist cleanup: 16:00 UTC = midnight in Manila; drops entries for days that have started.
+select cron.schedule('waitlist-cleanup', '0 16 * * *', $$delete from public.slot_waitlist where service_date <= public.shop_today()$$);
 
 
 -- -----------------------------------------------------------------------------

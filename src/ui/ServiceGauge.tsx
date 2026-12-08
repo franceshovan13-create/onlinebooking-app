@@ -5,6 +5,7 @@ import Svg, { Line, Path } from 'react-native-svg';
 import { SERVICE_INTERVAL_KM } from '../lib/constants';
 import type { Motorcycle } from '../lib/types';
 import { colors, motion, spacing, type } from './theme';
+import { t } from '../lib/i18n';
 
 // Instrument-cluster dial for the dark Home card. Like a fuel gauge, the moss
 // sage arc shows the distance left before the next service: full just after a
@@ -60,7 +61,7 @@ export function ServiceGauge({ bike }: { bike: Motorcycle }) {
     <View
       style={s.wrap}
       accessible
-      accessibilityLabel={kmLeft > 0 ? `Next service in ${kmLeft.toLocaleString()} kilometres` : `Service overdue by ${(-kmLeft).toLocaleString()} kilometres`}
+      accessibilityLabel={kmLeft > 0 ? t('Next service in {km} kilometres', { km: kmLeft.toLocaleString() }) : t('Service overdue by {km} kilometres', { km: (-kmLeft).toLocaleString() })}
     >
       <Svg width={SIZE} height={HEIGHT}>
         {Array.from({ length: TICKS }, (_, i) => {
@@ -83,9 +84,9 @@ export function ServiceGauge({ bike }: { bike: Motorcycle }) {
       </Svg>
 
       <View style={s.center} pointerEvents="none">
-        <Text style={s.label}>{kmLeft > 0 ? 'Next service in' : 'Service overdue'}</Text>
+        <Text style={s.label}>{kmLeft > 0 ? t('Next service in') : t('Service overdue')}</Text>
         <Text style={[s.value, due && { color: colors.onPrimaryWarn }]}>{Math.abs(kmLeft).toLocaleString()}</Text>
-        <Text style={[s.unit, !due && { color: colors.gauge }]}>{kmLeft > 0 ? 'km' : 'km over'}</Text>
+        <Text style={[s.unit, !due && { color: colors.gauge }]}>{kmLeft > 0 ? 'km' : t('km over')}</Text>
       </View>
     </View>
   );

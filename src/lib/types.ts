@@ -2,7 +2,7 @@ export type Status = 'Pending' | 'In Progress' | 'Delayed' | 'Completed' | 'Canc
 export type Role = 'customer' | 'staff' | 'mechanic';
 export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'overview' | 'jobs' | 'services' | 'customers';
 
-export type Profile = { id: string; email: string; full_name: string; role: Role; phone: string; address: string };
+export type Profile = { id: string; email: string; full_name: string; role: Role; phone: string; address: string; avatar_path: string }; // avatar_path: '' or a file in the avatars bucket
 export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number };
 export type Service = { id: string; title: string; price: number; active: boolean };
 export type Day = { key: string; month: string; num: number; weekday: string };
@@ -38,6 +38,7 @@ export type Booking = {
   payment_method: PaymentMethod | ''; // '' = not paid yet; recorded by staff once the job is completed
   paid_at: string | null; // set by the database with payment_method
   paid_by: string | null;
+  payment_ref: string; // PayMongo payment id when paid online ('' otherwise)
   created_at: string;
   updated_at: string;
   // For guest walk-ins useAppData fills these two from the walk_in_* columns (odometer 0, no email).
@@ -46,7 +47,7 @@ export type Booking = {
   mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
 };
 
-export type PaymentMethod = 'cash' | 'gcash' | 'card' | 'other';
+export type PaymentMethod = 'cash' | 'gcash' | 'maya' | 'card' | 'other';
 
 // An extra part or labour line on a job (on top of the booked service price).
 // On a registered customer's job it waits for the customer's approval; only
@@ -71,7 +72,28 @@ export type Review = { booking_id: string; customer_id: string; rating: number; 
 // Shop-wide settings edited by staff (one row).
 export type ShopSettings = { slot_capacity: number }; // bikes the shop takes per time slot
 
-export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null };
+// kind: '' opens the booking, 'message' its conversation, 'waitlist' the Book screen.
+export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null; kind: '' | 'message' | 'waitlist' };
+
+// One message in a booking's conversation (customer, front desk, assigned mechanic).
+export type Message = { id: string; booking_id: string; sender_id: string | null; body: string; created_at: string };
+
+// A customer waiting for a full time slot to open.
+export type WaitlistEntry = { id: string; customer_id: string; service_date: string; time_slot: string; created_at: string };
+
+// One change recorded by the database (staff only). For updates, changes maps
+// each column to [old, new]; inserts and deletes hold a copy of the row.
+export type AuditEntry = {
+  id: number;
+  table_name: string;
+  row_id: string;
+  booking_id: string | null;
+  actor_id: string | null;
+  action: 'insert' | 'update' | 'delete';
+  changes: Record<string, unknown>;
+  created_at: string;
+  actor: { full_name: string } | null;
+};
 export type TakenSlot = { service_date: string; time_slot: string };
 export type Closure = { day: string; reason: string }; // a one-off closed day (holiday)
 export type Flash = { type: 'error' | 'ok'; text: string };
@@ -91,6 +113,7 @@ export type AppCtx = {
   settings: ShopSettings;
   items: BookingItem[]; // parts and labour on the bookings this user can see
   reviews: Review[]; // ratings on the bookings this user can see
+  waitlist: WaitlistEntry[]; // this customer's upcoming waitlist entries
   activeBookings: Booking[];
   completedBookings: Booking[];
   closedBookings: Booking[]; // completed, cancelled and no-show
@@ -98,6 +121,7 @@ export type AppCtx = {
   say: (type: 'error' | 'ok', text: string) => void;
   go: (screen: Screen, opts?: { serviceId?: string; bookingId?: string }) => void;
   openNotices: () => void; // opens the notifications panel (same as the bell)
+  openThread: (bookingId: string) => void; // opens a booking's conversation
   bookServiceId: string | null; // service picked from Home's quick book, preselected in BookScreen
   focusBookingId: string | null; // booking to open on arrival (e.g. from a notification)
 };

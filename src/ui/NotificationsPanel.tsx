@@ -3,6 +3,7 @@ import type { Notice } from '../lib/types';
 import { EmptyState } from './EmptyState';
 import { ListGroup, ListRow } from './List';
 import { Sheet } from './Sheet';
+import { t } from '../lib/i18n';
 
 type Props = {
   visible: boolean;
@@ -18,9 +19,9 @@ type Props = {
 // Tapping a notice about a booking opens that booking.
 export function NotificationsPanel({ visible, onClose, notices, freshIds, canOpen, onOpen }: Props) {
   return (
-    <Sheet visible={visible} title="Notifications" onClose={onClose}>
+    <Sheet visible={visible} title={t('Notifications')} onClose={onClose}>
       {notices.length === 0 ? (
-        <EmptyState icon="notifications-outline" title="You're all caught up" text="Booking updates will show up here." />
+        <EmptyState icon="notifications-outline" title={t('You\'re all caught up')} text={t('Booking updates will show up here.')} />
       ) : (
         <ListGroup>
           {notices.map((n) => (

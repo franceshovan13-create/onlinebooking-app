@@ -5,7 +5,9 @@ import type { ScrollViewInstance } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
 import { ALL_SLOTS, CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, MAX_SERVICES } from '../../lib/constants';
+import { confirmAction } from '../../lib/confirm';
 import { labelFromKey, peso } from '../../lib/format';
+import { t } from '../../lib/i18n';
 import { closedDays, dayKeyFromToday, fullDays, slotLabel } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Service } from '../../lib/types';
@@ -21,12 +23,12 @@ import { TimeSlotGrid } from '../../ui/TimeSlotGrid';
 import { PressableScale, stepBack, stepForward } from '../../ui/motion';
 import { colors, motion, radius, spacing, type } from '../../ui/theme';
 
-// Edit the wording of each step here.
+// Edit the wording of each step here ({max} and {days} are filled in; translations in i18n.fil.ts).
 const STEPS: { key: string; title: string; text: string; note?: string }[] = [
   { key: 'bike', title: 'Choose your motorcycle', text: 'Which motorcycle is coming in for service?' },
-  { key: 'service', title: 'Choose services', text: `Pick one or more (up to ${MAX_SERVICES}). Prices are estimates until the job is done.` },
-  { key: 'date', title: 'Pick a date', text: `You can book up to ${MAX_ADVANCE_DAYS} days ahead.` },
-  { key: 'time', title: 'Pick a time', text: 'Choose a drop-off window or an exact time. Greyed-out times are full.', note: 'Includes a 30-minute traffic grace window.' },
+  { key: 'service', title: 'Choose services', text: 'Pick one or more (up to {max}). Prices are estimates until the job is done.' },
+  { key: 'date', title: 'Pick a date', text: 'You can book up to {days} days ahead.' },
+  { key: 'time', title: 'Pick a time', text: 'Choose a drop-off window or an exact time. Full times can be tapped to join the waitlist.', note: 'Includes a 30-minute traffic grace window.' },
   { key: 'notes', title: 'Anything we should know?', text: 'Describe the problem or leave a note for the mechanic. Optional.' },
   { key: 'review', title: 'Review and confirm', text: 'Check everything before you book.' },
 ];
@@ -53,7 +55,7 @@ function Option({ selected, onPress, multi, children }: { selected: boolean; onP
 
 // Customer: Book a repair. One step at a time with a progress bar on top.
 export function BookScreen({ ctx }: { ctx: AppCtx }) {
-  const { bikes, services, takenSlots, closures, bookServiceId, say, sync, go } = ctx;
+  const { bikes, services, takenSlots, closures, waitlist, bookServiceId, say, sync, go } = ctx;
 
   // earliest = tomorrow, latest = MAX_ADVANCE_DAYS from today
   const minKey = dayKeyFromToday(1);
@@ -90,6 +92,30 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   const canNext = [!!selBike, selServices.length > 0, !!selDate, !!selTime, true, formReady][step];
 
   const isSlotTaken = (time: string) => takenSlots.some((s) => s.service_date === selDate && s.time_slot === time);
+  const isWaiting = (time: string) => waitlist.some((w) => w.service_date === selDate && w.time_slot === time);
+
+  // A full slot: offer to join (or leave) its waitlist.
+  const toggleWaitlist = async (time: string) => {
+    if (!selDate || working) return;
+    const when = `${labelFromKey(selDate)}, ${slotLabel(time)}`;
+    const entry = waitlist.find((w) => w.service_date === selDate && w.time_slot === time);
+    if (entry) {
+      if (!(await confirmAction(t('Leave the waitlist?'), t('You will no longer be told when {when} opens up.', { when }), t('Leave waitlist')))) return;
+      setWorking(true);
+      const { error } = await supabase.from('slot_waitlist').delete().eq('id', entry.id);
+      setWorking(false);
+      if (error) return say('error', error.message);
+      say('ok', t('Removed from the waitlist.'));
+    } else {
+      if (!(await confirmAction(t('This time is full'), t('Join the waitlist for {when}? We’ll notify you if a spot opens up. First to book gets it.', { when }), t('Join waitlist')))) return;
+      setWorking(true);
+      const { error } = await supabase.from('slot_waitlist').insert({ service_date: selDate, time_slot: time });
+      setWorking(false);
+      if (error) return say('error', error.code === '23505' ? t('You are already on the waitlist for this time.') : error.message);
+      say('ok', t('You’re on the waitlist. We’ll notify you if {when} opens up.', { when }));
+    }
+    await sync();
+  };
 
   const fullKeys = fullDays(takenSlots);
   const closedKeys = closedDays(closures);
@@ -109,7 +135,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
     setWorking(false);
 
     if (error) {
-      say('error', error.code === '23505' ? 'Sorry, that time was just taken. Please choose another.' : error.message);
+      say('error', error.code === '23505' ? t('Sorry, that time was just taken. Please choose another, or tap it to join the waitlist.') : error.message);
       setSelTime(null);
       goTo(3);
       await sync();
@@ -117,7 +143,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
     }
     await sync();
     go('track');
-    say('ok', 'Booking confirmed.');
+    say('ok', t('Booking confirmed.'));
   };
 
   const onNext = () => {
@@ -129,8 +155,8 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   if (bikes.length === 0) {
     return (
       <View style={w.page}>
-        <ScreenHeader title="Book a repair" subtitle="You need to register a motorcycle first." />
-        <EmptyState icon="bicycle-outline" title="No motorcycle yet" text="Add your motorcycle, then come back to book." actionLabel="Add motorcycle" onAction={() => go('garage')} />
+        <ScreenHeader title={t('Book a repair')} subtitle={t('You need to register a motorcycle first.')} />
+        <EmptyState icon="bicycle-outline" title={t('No motorcycle yet')} text={t('Add your motorcycle, then come back to book.')} actionLabel={t('Add motorcycle')} onAction={() => go('garage')} />
       </View>
     );
   }
@@ -150,7 +176,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
             ))}
             <Pressable onPress={() => go('garage')} style={w.linkBtn} accessibilityRole="link" hitSlop={4}>
               <Ionicons name="add" size={16} color={colors.accentInk} />
-              <Text style={w.link}>Add another motorcycle</Text>
+              <Text style={w.link}>{t('Add another motorcycle')}</Text>
             </Pressable>
           </View>
         );
@@ -158,7 +184,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       case 'service':
         return (
           <View>
-            {bookableServices.length === 0 && <Text style={w.helper}>No services are available right now. Please check back soon.</Text>}
+            {bookableServices.length === 0 && <Text style={w.helper}>{t('No services are available right now. Please check back soon.')}</Text>}
             {bookableServices.map((item) => (
               <Option key={item.id} multi selected={isPicked(item)} onPress={() => toggleService(item)}>
                 <View style={w.optRow}>
@@ -169,8 +195,8 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
             ))}
             {selServices.length > 0 && (
               <Text style={w.helper}>
-                {selServices.length} selected · estimated {peso(total)}
-                {selServices.length >= MAX_SERVICES ? ` · that's the most for one booking` : ''}
+                {t('{n} selected · estimated {total}', { n: selServices.length, total: peso(total) })}
+                {selServices.length >= MAX_SERVICES ? ` · ${t("that's the most for one booking")}` : ''}
               </Text>
             )}
           </View>
@@ -189,30 +215,31 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
             closedWeekdays={CLOSED_WEEKDAYS}
             fullKeys={fullKeys}
             closedKeys={closedKeys}
+            fullSelectable
           />
         );
 
       case 'time':
-        if (!selDate) return <Text style={w.helper}>Go back and pick a date first.</Text>;
+        if (!selDate) return <Text style={w.helper}>{t('Go back and pick a date first.')}</Text>;
         return (
           <View>
             <View style={w.availRow}>
               <Text style={[w.helper, { flex: 1 }]}>{labelFromKey(selDate)}</Text>
               <View style={[w.availPill, freeCount === 0 && w.availPillNone]}>
                 <Text style={[w.availText, freeCount === 0 && w.availTextNone]}>
-                  {freeCount === 0 ? 'Fully booked' : `${freeCount} of ${ALL_SLOTS.length} open`}
+                  {freeCount === 0 ? t('Fully booked') : t('{free} of {all} open', { free: freeCount, all: ALL_SLOTS.length })}
                 </Text>
               </View>
             </View>
-            <TimeSlotGrid value={selTime} onChange={setSelTime} isTaken={isSlotTaken} />
+            <TimeSlotGrid value={selTime} onChange={setSelTime} isTaken={isSlotTaken} onTakenPress={toggleWaitlist} isWaiting={isWaiting} />
           </View>
         );
 
       case 'notes':
         return (
           <TextField
-            placeholder="e.g. Strange noise when braking"
-            accessibilityLabel="Notes for the mechanic"
+            placeholder={t('e.g. Strange noise when braking')}
+            accessibilityLabel={t('Notes for the mechanic')}
             value={notes}
             onChangeText={setNotes}
             multiline
@@ -225,15 +252,15 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       case 'review':
         return (
           <Card>
-            <InfoRow label="Motorcycle" value={selectedBike ? `${selectedBike.model} (${selectedBike.plate})` : '-'} />
+            <InfoRow label={t('Motorcycle')} value={selectedBike ? `${selectedBike.model} (${selectedBike.plate})` : '-'} />
             {selServices.map((s) => (
               <InfoRow key={s.id} label={s.title} value={peso(s.price)} />
             ))}
-            <InfoRow label="Date" value={selDate ? labelFromKey(selDate) : '-'} />
-            <InfoRow label="Time" value={selTime ? slotLabel(selTime) : '-'} />
-            {!!notes.trim() && <InfoRow label="Notes" value={notes.trim()} />}
+            <InfoRow label={t('Date')} value={selDate ? labelFromKey(selDate) : '-'} />
+            <InfoRow label={t('Time')} value={selTime ? slotLabel(selTime) : '-'} />
+            {!!notes.trim() && <InfoRow label={t('Notes')} value={notes.trim()} />}
             <View style={w.totalRow}>
-              <Text style={w.totalLabel}>Estimated total</Text>
+              <Text style={w.totalLabel}>{t('Estimated total')}</Text>
               <Text style={w.total}>{selServices.length ? peso(total) : '-'}</Text>
             </View>
           </Card>
@@ -258,7 +285,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
           />
         </View>
         <Text style={w.stepCount}>
-          Step {step + 1} of {STEPS.length}
+          {t('Step {n} of {total}', { n: step + 1, total: STEPS.length })}
         </Text>
       </View>
 
@@ -266,13 +293,13 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
         {/* keyed by step, so each step mounts fresh and drifts in (no animation on first open) */}
         <Animated.View key={step} entering={dir === 0 ? undefined : dir > 0 ? stepForward : stepBack}>
           <Text style={w.title} accessibilityRole="header">
-            {current.title}
+            {t(current.title)}
           </Text>
-          <Text style={w.text}>{current.text}</Text>
+          <Text style={w.text}>{t(current.text, { max: MAX_SERVICES, days: MAX_ADVANCE_DAYS })}</Text>
           {!!current.note && (
             <View style={w.noteRow}>
               <Ionicons name="time-outline" size={14} color={colors.accentInk} />
-              <Text style={w.note}>{current.note}</Text>
+              <Text style={w.note}>{t(current.note)}</Text>
             </View>
           )}
           <View style={{ marginTop: spacing.mdl }}>{renderStep(current.key)}</View>
@@ -280,9 +307,9 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       </ScrollView>
 
       <View style={w.bottom}>
-        {step > 0 && <IconButton icon="arrow-back" tone="outline" size={52} onPress={() => goTo(step - 1)} accessibilityLabel="Previous step" />}
+        {step > 0 && <IconButton icon="arrow-back" tone="outline" size={52} onPress={() => goTo(step - 1)} accessibilityLabel={t('Previous step')} />}
         <Button
-          title={step === LAST ? 'Confirm booking' : 'Continue'}
+          title={step === LAST ? t('Confirm booking') : t('Continue')}
           icon={step === LAST ? 'checkmark' : 'arrow-forward'}
           iconRight
           variant={step === LAST ? 'accent' : 'primary'}

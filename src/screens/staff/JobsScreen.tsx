@@ -219,6 +219,12 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
                 sub={isWalkIn(b) ? undefined : `${b.motorcycles?.odometer.toLocaleString() ?? 0} km`}
               />
               <Meta icon="pricetag-outline" text={`Est. ${peso(b.price)}`} sub={b.ticket} />
+              <Meta
+                icon="chatbubbles-outline"
+                text="Messages"
+                sub={isWalkIn(b) ? 'Notes between the front desk and the mechanic' : 'Chat with the customer about this job'}
+                onPress={() => ctx.openThread(b.id)}
+              />
             </View>
 
             {isOverdue(b) && (
