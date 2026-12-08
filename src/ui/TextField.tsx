@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import type { StyleProp, TextInputProps, TextStyle, ViewStyle } from 'react-native';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radius, shadows, spacing, type } from './theme';
+import { colors, isDark, radius, shadows, spacing, type } from './theme';
 import { t } from '../lib/i18n';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -27,6 +27,7 @@ export function TextField({ label, hint, icon, secure, style, inputStyle, multil
       <View style={[s.box, multiline && s.boxMultiline, focused && s.boxFocused]}>
         {icon && <Ionicons name={icon} size={18} color={colors.hint} style={s.icon} />}
         <TextInput
+          keyboardAppearance={isDark ? 'dark' : 'light'}
           placeholderTextColor={colors.hint}
           accessibilityLabel={label}
           {...input}

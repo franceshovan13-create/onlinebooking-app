@@ -10,7 +10,7 @@ import type { AppCtx, Booking, Message } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
 import { EmptyState } from '../../ui/EmptyState';
 import { IconButton } from '../../ui/IconButton';
-import { colors, radius, spacing, statusBarStyle, type } from '../../ui/theme';
+import { colors, isDark, radius, spacing, statusBarStyle, type } from '../../ui/theme';
 
 const MAX_LENGTH = 1000;
 const CLOSED_AFTER_DAYS = 30; // matches prepare_message() in the database
@@ -137,6 +137,7 @@ export function MessageThread({ booking, ctx, onClose }: { booking: Booking; ctx
           ) : (
             <View style={s.composer}>
               <TextInput
+                keyboardAppearance={isDark ? 'dark' : 'light'}
                 value={draft}
                 onChangeText={setDraft}
                 placeholder={t('Write a message')}

@@ -237,7 +237,7 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
             />
           ))}
         </View>
-        <Text style={p.hint}>{t('System follows your phone’s light or dark setting when MotoCare starts.')}</Text>
+        <Text style={p.hint}>{t('System follows your phone’s light or dark setting.')}</Text>
       </Section>
 
       <Section title={t('Name')}>

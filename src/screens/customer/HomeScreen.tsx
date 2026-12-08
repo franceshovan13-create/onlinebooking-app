@@ -19,7 +19,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { ServiceGauge } from '../../ui/ServiceGauge';
 import { Section } from '../../ui/Section';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { colors, radius, spacing, type } from '../../ui/theme';
+import { colors, isDark, radius, spacing, type } from '../../ui/theme';
 import { t } from '../../lib/i18n';
 
 const greeting = () => {
@@ -274,6 +274,7 @@ function OdometerEditor({ bike, ctx, onDone }: { bike: Motorcycle; ctx: AppCtx; 
       <Text style={s.readingLabel}>{t('Current odometer (km)')}</Text>
       <View style={s.odoEditRow}>
         <TextInput
+          keyboardAppearance={isDark ? 'dark' : 'light'}
           value={value}
           onChangeText={(t) => {
             setError('');

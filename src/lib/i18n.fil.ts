@@ -453,7 +453,7 @@ export const fil: Record<string, string> = {
   'Change the look?': 'Palitan ang itsura?',
   'MotoCare will restart to apply the new colours.': 'Magre-restart ang MotoCare para magamit ang bagong kulay.',
   Restart: 'I-restart',
-  'System follows your phone’s light or dark setting when MotoCare starts.': 'Sinusundan ng "Sundan ang phone" ang light o dark setting ng phone mo pagbukas ng MotoCare.',
+  'System follows your phone’s light or dark setting.': 'Sinusundan ng "Sundan ang phone" ang light o dark setting ng phone mo.',
   Close: 'Isara',
   Apply: 'Gamitin',
 };
