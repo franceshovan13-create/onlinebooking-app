@@ -35,8 +35,8 @@ export const isPaid = (b: Booking) => b.payment_method !== '';
 // "2 × Oil filter", or just the name for a single item.
 export const itemLabel = (i: BookingItem) => (i.qty > 1 ? `${i.qty} × ${i.description}` : i.description);
 
-const money = (n: number) => `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const money = (n: number) => `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 // A printable one-page receipt.
 export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
@@ -97,13 +97,17 @@ export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
 }
 
 // Phones: save the receipt as a PDF and open the share sheet (save to Files,
-// send by Messenger, print...). Web: open it in a new tab and show the print
-// dialog, where "Save as PDF" is one of the printers.
+// send by Messenger, print...). Web: opens the print dialog.
 export async function shareReceipt(b: Booking, list: BookingItem[], review?: Review) {
-  const html = receiptHtml(b, list, review);
+  await shareHtml(receiptHtml(b, list, review), `Receipt ${b.ticket}`);
+}
+
+// Phones: render the page to a PDF and open the share sheet. Web: open it in a
+// new tab and show the print dialog, where "Save as PDF" is one of the printers.
+export async function shareHtml(html: string, title: string) {
   if (Platform.OS === 'web') {
     const w = window.open('', '_blank');
-    if (!w) throw new Error('Allow pop-ups for this site to print the receipt.');
+    if (!w) throw new Error('Allow pop-ups for this site to print or save the page.');
     w.document.write(html);
     w.document.close();
     w.focus();
@@ -112,7 +116,7 @@ export async function shareReceipt(b: Booking, list: BookingItem[], review?: Rev
   }
   const { uri } = await Print.printToFileAsync({ html });
   if (await Sharing.isAvailableAsync()) {
-    await Sharing.shareAsync(uri, { UTI: 'com.adobe.pdf', mimeType: 'application/pdf', dialogTitle: `Receipt ${b.ticket}` });
+    await Sharing.shareAsync(uri, { UTI: 'com.adobe.pdf', mimeType: 'application/pdf', dialogTitle: title });
   } else {
     await Print.printAsync({ uri });
   }

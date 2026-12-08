@@ -62,7 +62,9 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
   ];
 
   const sortKey = (b: Booking) => `${b.service_date}-${String(ALL_SLOTS.indexOf(b.time_slot)).padStart(2, '0')}`;
-  const jobsSorted = [...activeBookings].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  // The job a notification was opened for comes first, outlined.
+  const focusId = ctx.focusBookingId;
+  const jobsSorted = [...activeBookings].sort((a, b) => Number(b.id === focusId) - Number(a.id === focusId) || sortKey(a).localeCompare(sortKey(b)));
   const jobsInOrder = jobsSorted.filter((b) => matches(b, filter));
 
   const getForm = (id: string): JobForm => jobForms[id] ?? EMPTY_FORM;
@@ -194,7 +196,7 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
         const open = b.status === 'In Progress' || b.status === 'Delayed';
         const waiting = pendingOf(itemsOf(items, b.id)).length;
         return (
-          <Card key={b.id} style={{ marginBottom: spacing.md }}>
+          <Card key={b.id} style={[{ marginBottom: spacing.md }, b.id === focusId && f.focused]}>
             <View style={f.head}>
               <Text style={f.when}>
                 {labelFromKey(b.service_date)} · {b.time_slot}
@@ -419,6 +421,7 @@ function Panel({ title, hint, children }: { title: string; hint?: string; childr
 }
 
 const f = StyleSheet.create({
+  focused: { borderColor: colors.accentInk, borderWidth: 2 },
   chipScroll: { marginHorizontal: -spacing.mdl, marginBottom: spacing.md },
   chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.mdl },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },

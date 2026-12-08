@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../hooks/useAppData';
 import { ACTIVE_STATUSES, CLOSED_STATUSES, DEV_VIEW_SWITCH } from '../lib/constants';
 import { supabase } from '../lib/supabase';
-import type { AppCtx, Flash, Profile, Screen } from '../lib/types';
+import type { AppCtx, Flash, Notice, Profile, Screen } from '../lib/types';
 import { AppHeader } from '../ui/AppHeader';
 import { Banner } from '../ui/Banner';
 import { fadeScreen } from '../ui/motion';
@@ -41,14 +41,20 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const [freshIds, setFreshIds] = useState<string[]>([]);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [bookServiceId, setBookServiceId] = useState<string | null>(null);
+  // Booking to open when a screen mounts (from a notification). navKey remounts
+  // the screen each time, so the same booking can be opened again.
+  const [focusBookingId, setFocusBookingId] = useState<string | null>(null);
+  const [navKey, setNavKey] = useState(0);
 
   const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, settings, loaded, loadError, sync } = useAppData(profile);
   const banner: Flash | null = flash ?? (loadError ? { type: 'error', text: loadError } : null);
 
   const say = useCallback((type: 'error' | 'ok', text: string) => setFlash({ type, text }), []);
-  const go = (s: Screen, opts?: { serviceId?: string }) => {
+  const go = (s: Screen, opts?: { serviceId?: string; bookingId?: string }) => {
     setFlash(null);
     setBookServiceId(opts?.serviceId ?? null);
+    setFocusBookingId(opts?.bookingId ?? null);
+    if (opts?.bookingId) setNavKey((k) => k + 1);
     setScreen(s);
   };
   const switchView = () => {
@@ -100,9 +106,24 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     go,
     openNotices: openBell,
     bookServiceId,
+    focusBookingId,
   };
 
   const unread = notices.filter((n) => !n.read_at).length;
+
+  // A notification opens its booking: finished jobs in History (full details),
+  // open ones on the Status tab (customers) or the Jobs board (staff, mechanics).
+  const bookingOf = (n: Notice) => (n.booking_id ? bookings.find((b) => b.id === n.booking_id) : undefined);
+  const openNotice = (n: Notice) => {
+    const b = bookingOf(n);
+    if (!b) return;
+    setShowNotices(false);
+    const target: Screen = CLOSED_STATUSES.includes(b.status) ? 'history' : isWorker ? 'jobs' : 'track';
+    // iOS can't present the booking's page while the notifications sheet is still sliding away.
+    const open = () => go(target, { bookingId: b.id });
+    if (Platform.OS === 'ios' && target === 'history') setTimeout(open, 450);
+    else open();
+  };
 
   const tabs: Tab[] = isStaff
     ? [
@@ -152,7 +173,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
               <ActivityIndicator color={colors.hint} style={{ marginTop: spacing.xxl }} />
             ) : (
               // keyed by tab, so each tab fades in when it is opened
-              <Animated.View key={screen} entering={fadeScreen}>
+              <Animated.View key={`${screen}-${navKey}`} entering={fadeScreen}>
                 {screen === 'home' && isCustomer && <HomeScreen ctx={ctx} />}
                 {screen === 'track' && isCustomer && <StatusScreen ctx={ctx} />}
                 {screen === 'garage' && isCustomer && <GarageScreen ctx={ctx} />}
@@ -169,7 +190,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
       <TabBar tabs={tabs} active={screen} onSelect={go} />
 
-      <NotificationsPanel visible={showNotices} onClose={() => setShowNotices(false)} notices={notices} freshIds={freshIds} />
+      <NotificationsPanel visible={showNotices} onClose={() => setShowNotices(false)} notices={notices} freshIds={freshIds} canOpen={(n) => !!bookingOf(n)} onOpen={openNotice} />
 
       {/* mounted only while open, so the form starts fresh each time */}
       {showProfile && (

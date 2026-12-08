@@ -1,26 +1,74 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { labelFromKey, peso } from '../../lib/format';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { labelFromKey, peso, toDay } from '../../lib/format';
 import { isPaid } from '../../lib/receipt';
-import type { AppCtx } from '../../lib/types';
+import type { AppCtx, Booking } from '../../lib/types';
 import { Chip } from '../../ui/Chip';
 import { EmptyState } from '../../ui/EmptyState';
 import { ListGroup, ListRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { Stars } from '../../ui/Stars';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { TextField } from '../../ui/TextField';
 import { colors, spacing, type } from '../../ui/theme';
 import { HistoryDetail } from './HistoryDetail';
 
-// History tab (used by every role). Tap a row to see all the details.
+type Range = 'any' | 'month' | 'lastMonth' | 'quarter' | 'year';
+
+// First and last day (YYYY-MM-DD) of each range, by the appointment date.
+function rangeBounds(r: Range): [string, string] {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const key = (d: Date) => toDay(d).key;
+  switch (r) {
+    case 'month':
+      return [key(new Date(y, m, 1)), key(new Date(y, m + 1, 0))];
+    case 'lastMonth':
+      return [key(new Date(y, m - 1, 1)), key(new Date(y, m, 0))];
+    case 'quarter': // this month and the two before it
+      return [key(new Date(y, m - 2, 1)), key(new Date(y, m + 1, 0))];
+    case 'year':
+      return [key(new Date(y, 0, 1)), key(new Date(y, 11, 31))];
+    default:
+      return ['', '9999-12-31'];
+  }
+}
+
+const RANGES: { key: Range; label: string }[] = [
+  { key: 'any', label: 'Any time' },
+  { key: 'month', label: 'This month' },
+  { key: 'lastMonth', label: 'Last month' },
+  { key: 'quarter', label: 'Last 3 months' },
+  { key: 'year', label: 'This year' },
+];
+
+// Text a booking can be found by: ticket, services, customer, mobile, bike.
+const searchText = (b: Booking) =>
+  [b.ticket, b.service_title, b.profiles?.full_name, b.profiles?.phone, b.motorcycles?.model, b.motorcycles?.plate, b.mechanic?.full_name, b.status]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+// History tab (used by every role). Search, filter by date, tap a row to see all the details.
 export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
   const { isStaff, isMechanic, closedBookings, reviews } = ctx;
   const isWorker = isStaff || isMechanic;
   const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [query, setQuery] = useState('');
+  const [range, setRange] = useState<Range>('any');
   const unpaid = closedBookings.filter((b) => b.status === 'Completed' && !isPaid(b));
-  const list = isStaff && unpaidOnly ? unpaid : closedBookings;
 
-  const [openId, setOpenId] = useState<string | null>(null);
+  const q = query.trim().toLowerCase();
+  const [from, to] = rangeBounds(range);
+  const filtering = !!q || range !== 'any';
+  const list = (isStaff && unpaidOnly ? unpaid : closedBookings).filter(
+    (b) => b.service_date >= from && b.service_date <= to && (!q || q.split(/\s+/).every((word) => searchText(b).includes(word)))
+  );
+  const listTotal = list.filter((b) => b.status === 'Completed').reduce((sum, b) => sum + Number(b.final_price ?? b.price), 0);
+
+  // Opens straight away when arriving from a notification.
+  const [openId, setOpenId] = useState<string | null>(ctx.focusBookingId);
   const opened = openId ? (list.find((b) => b.id === openId) ?? null) : null;
 
   return (
@@ -30,15 +78,37 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
         subtitle={isWorker ? 'Completed, cancelled and missed bookings.' : 'Your completed, cancelled and missed bookings.'}
       />
 
-      {isStaff && (
-        <View style={s.chips}>
-          <Chip label="All" selected={!unpaidOnly} onPress={() => setUnpaidOnly(false)} />
-          <Chip label="Unpaid" count={unpaid.length} selected={unpaidOnly} onPress={() => setUnpaidOnly(true)} />
-        </View>
+      <TextField
+        icon="search"
+        placeholder={isWorker ? 'Ticket, customer, plate or service' : 'Ticket, service or plate'}
+        value={query}
+        onChangeText={setQuery}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+        clearButtonMode="while-editing"
+        accessibilityLabel="Search history"
+      />
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipScroll} contentContainerStyle={s.chips}>
+        {isStaff && <Chip label="Unpaid" count={unpaid.length} selected={unpaidOnly} onPress={() => setUnpaidOnly((v) => !v)} />}
+        {RANGES.map((x) => (
+          <Chip key={x.key} label={x.label} selected={range === x.key} onPress={() => setRange(x.key)} />
+        ))}
+      </ScrollView>
+
+      {filtering && list.length > 0 && (
+        <Text style={s.summary}>
+          {list.length} booking{list.length === 1 ? '' : 's'}
+          {listTotal > 0 ? ` · ${peso(listTotal)} completed` : ''}
+          {range !== 'any' ? ` · ${labelFromKey(from)} – ${labelFromKey(to)}` : ''}
+        </Text>
       )}
 
       {list.length === 0 ? (
-        unpaidOnly && isStaff ? (
+        filtering ? (
+          <EmptyState icon="search-outline" title="No matches" text="Try another search or date range." />
+        ) : unpaidOnly && isStaff ? (
           <EmptyState icon="wallet-outline" title="Everything is paid" text="Completed jobs that haven’t been paid will show up here." />
         ) : (
           <EmptyState icon="receipt-outline" title="Nothing here yet" text="Finished repairs will show up here." />
@@ -89,7 +159,9 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
 const s = StyleSheet.create({
   right: { alignItems: 'flex-end' },
   price: type.bodyStrong,
-  chips: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+  chipScroll: { marginHorizontal: -spacing.mdl, marginBottom: spacing.md, flexGrow: 0 },
+  chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.mdl },
+  summary: { ...type.caption, color: colors.sub, marginBottom: spacing.sm },
   done: { ...type.caption, color: colors.successInk, marginTop: spacing.xs / 2 },
   unpaid: { ...type.caption, color: colors.warning, fontWeight: '600', marginTop: spacing.xs / 2 },
   rate: { ...type.caption, color: colors.accentInk, fontWeight: '600', marginTop: spacing.xs / 2 },

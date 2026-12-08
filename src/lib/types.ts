@@ -96,7 +96,8 @@ export type AppCtx = {
   closedBookings: Booking[]; // completed, cancelled and no-show
   sync: () => Promise<void>;
   say: (type: 'error' | 'ok', text: string) => void;
-  go: (screen: Screen, opts?: { serviceId?: string }) => void;
+  go: (screen: Screen, opts?: { serviceId?: string; bookingId?: string }) => void;
   openNotices: () => void; // opens the notifications panel (same as the bell)
   bookServiceId: string | null; // service picked from Home's quick book, preselected in BookScreen
+  focusBookingId: string | null; // booking to open on arrival (e.g. from a notification)
 };
