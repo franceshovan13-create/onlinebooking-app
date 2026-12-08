@@ -1,14 +1,14 @@
 -- =============================================================================
 -- MotoCare database schema (Supabase / Postgres 17)
 --
--- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-08
--- after migrations 20261206120000 .. 20261209120100 were applied.
+-- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-10
+-- after migrations 20261206120000 .. 20261210120000 were applied.
 -- Use it to rebuild the database from scratch in the Supabase SQL Editor.
 -- Day-to-day changes go in supabase/migrations/, not here.
 --
 -- !!! WARNING: running this script DROPS and recreates every MotoCare table.
 -- !!! ALL bookings, parts and labour, job photo records, promo codes, ratings,
--- !!! messages, waitlist entries, payment sessions, the audit log, motorcycles, notifications, services,
+-- !!! messages, waitlist entries, payment sessions, the audit log, motorcycles, notifications, push tokens, services,
 -- !!! closed days, shop settings and profiles are lost. (Files in the avatars
 -- !!! and job-photos Storage buckets are kept.)
 -- !!! (auth.users accounts are kept; see section 8 to recreate their profiles.)
@@ -22,7 +22,8 @@
 --
 -- After running: deploy the Edge Functions in supabase/functions/ (see the
 -- README for JWT settings) and set their secrets: GMAIL_USER /
--- GMAIL_APP_PASSWORD (send-notification-email), PAYMONGO_SECRET_KEY
+-- GMAIL_APP_PASSWORD (send-notification-email), optional EXPO_ACCESS_TOKEN
+-- (send-push), PAYMONGO_SECRET_KEY
 -- (create-payment), PAYMONGO_WEBHOOK_SECRET and optional APP_WEB_ORIGINS
 -- (paymongo-webhook).
 -- =============================================================================
@@ -36,6 +37,7 @@ create extension if not exists pg_cron with schema pg_catalog;
 
 drop trigger if exists on_auth_user_created on auth.users;
 
+drop table if exists public.push_tokens      cascade;
 drop table if exists public.booking_photos   cascade;
 drop table if exists public.promo_codes      cascade;
 drop table if exists public.audit_log        cascade;
@@ -72,6 +74,11 @@ drop function if exists public.after_booking_change()             cascade;
 drop function if exists public.guard_motorcycle_update()          cascade;
 drop function if exists public.ping_email_sender()                cascade;
 drop function if exists public.claim_pending_emails(integer)      cascade;
+drop function if exists public.ping_push_sender()                 cascade;
+drop function if exists public.claim_pending_pushes(integer)      cascade;
+drop function if exists public.register_push_token(text, text)    cascade;
+drop function if exists public.unregister_push_token(text)        cascade;
+drop function if exists public.mark_notification_read(uuid)       cascade;
 drop function if exists public.send_appointment_reminders()       cascade;
 drop function if exists public.guard_booking_item()               cascade;
 drop function if exists public.after_booking_item()               cascade;
@@ -202,9 +209,9 @@ create index bookings_loyalty_idx    on public.bookings (customer_id, updated_at
 create index bookings_active_slot_idx on public.bookings (service_date, time_slot)
   where status in ('Pending', 'In Progress', 'Delayed');
 
--- Written only by the after_booking_change() trigger. Every row is queued for
--- email (email_status 'pending') and sent by the send-notification-email
--- Edge Function.
+-- Written only by triggers. Every row is queued for email (email_status
+-- 'pending', sent by the send-notification-email Edge Function) and for push
+-- (push_status 'pending', sent by the send-push Edge Function).
 create table public.notifications (
   id             uuid        primary key default gen_random_uuid(),
   user_id        uuid        not null references public.profiles (id) on delete cascade,
@@ -215,6 +222,10 @@ create table public.notifications (
                              check (email_status in ('pending', 'sending', 'sent', 'failed', 'skipped')),
   email_sent_at  timestamptz,
   email_error    text,
+  push_status    text        not null default 'pending'
+                             check (push_status in ('pending', 'sending', 'sent', 'failed', 'skipped')),
+  push_sent_at   timestamptz,
+  push_error     text,
   kind           text        not null default '' check (kind in ('', 'message', 'waitlist')),  -- what tapping it opens: the booking, its messages, Book
   created_at     timestamptz not null default now()
 );
@@ -223,6 +234,24 @@ create index notifications_user_idx        on public.notifications (user_id, cre
 create index notifications_booking_idx     on public.notifications (booking_id);
 create index notifications_email_queue_idx on public.notifications (created_at)
   where email_status in ('pending', 'sending');
+create index notifications_push_queue_idx  on public.notifications (created_at)
+  where push_status in ('pending', 'sending');
+
+-- Expo push tokens of signed-in phones (src/lib/push.ts). A token belongs to
+-- one user at a time: when someone else logs in on the same phone,
+-- register_push_token() moves it to them. Written only through
+-- register_push_token() / unregister_push_token() and by send-push, which
+-- deletes tokens Expo reports as DeviceNotRegistered.
+create table public.push_tokens (
+  token       text        primary key
+                          check (char_length(token) <= 200 and token ~ '^Expo(nent)?PushToken\[[^\]]+\]$'),
+  user_id     uuid        not null references public.profiles (id) on delete cascade,
+  platform    text        not null check (platform in ('ios', 'android')),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create index push_tokens_user_idx on public.push_tokens (user_id);
 
 -- One-off days the shop is closed (holidays). Managed by staff on the
 -- Services tab; checked by check_booking_slot().
@@ -1225,6 +1254,64 @@ as $$
   returning n.*;
 $$;
 
+-- AFTER INSERT on notifications: ping the send-push Edge Function once per
+-- statement (after commit, via pg_net); errors never block a booking.
+create or replace function public.ping_push_sender()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  begin
+    perform net.http_post(
+      url     := 'https://rmjxcsjpuwltvsquqafn.supabase.co/functions/v1/send-push',
+      body    := '{}'::jsonb,
+      headers := '{"Content-Type": "application/json"}'::jsonb
+    );
+  exception when others then
+    raise warning 'Could not queue push sender: %', sqlerrm;
+  end;
+  return null;
+end;
+$$;
+
+create trigger notifications_push
+  after insert on public.notifications
+  for each statement execute function public.ping_push_sender();
+
+-- Push queue claim (service role only, called by send-push). Like
+-- claim_pending_emails(), plus: a push older than an hour is no longer news,
+-- so it is skipped instead of sent.
+create or replace function public.claim_pending_pushes(max_rows integer default 50)
+returns setof public.notifications
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.notifications
+     set push_status = 'skipped', push_error = 'Expired before sending'
+   where push_status in ('pending', 'sending') and created_at < now() - interval '1 hour';
+
+  return query
+  with claimed as (
+    update public.notifications n
+       set push_status = 'sending', push_sent_at = now()
+     where n.id in (
+       select id from public.notifications
+        where push_status = 'pending'
+           or (push_status = 'sending' and push_sent_at < now() - interval '10 minutes')
+        order by created_at
+        limit max_rows
+        for update skip locked
+     )
+    returning n.*
+  )
+  select * from claimed;
+end;
+$$;
+
 -- Day-before reminders (run daily by pg_cron, section 7): notifies every
 -- customer with a pending booking tomorrow (shop time) that has not been
 -- reminded yet, so the email queue sends it too. Returns how many were queued.
@@ -1797,6 +1884,51 @@ as $$
   where user_id = (select auth.uid()) and read_at is null;
 $$;
 
+-- Opening one notification from a push marks only that one read.
+create or replace function public.mark_notification_read(target uuid)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.notifications set read_at = now()
+   where id = target and user_id = (select auth.uid()) and read_at is null;
+$$;
+
+-- Saves this phone's Expo push token for the signed-in user (moving it from
+-- whoever had it before) and keeps their 10 most recently used devices.
+create or replace function public.register_push_token(p_token text, p_platform text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  if me is null then
+    raise exception 'Not signed in' using errcode = '42501';
+  end if;
+  insert into public.push_tokens (token, user_id, platform)
+  values (p_token, me, p_platform)
+  on conflict (token) do update
+     set user_id = excluded.user_id, platform = excluded.platform, updated_at = now();
+  delete from public.push_tokens
+   where user_id = me
+     and token not in (select token from public.push_tokens where user_id = me order by updated_at desc limit 10);
+end;
+$$;
+
+-- Removes this phone's token on logout.
+create or replace function public.unregister_push_token(p_token text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  delete from public.push_tokens where token = p_token and user_id = (select auth.uid());
+$$;
+
 -- Staff can make a customer a mechanic, or back. Staff accounts are only set by SQL.
 create or replace function public.set_user_role(target uuid, new_role text)
 returns void
@@ -1984,6 +2116,15 @@ revoke execute on function public.claim_pending_emails(integer)   from public, a
 revoke execute on function public.shop_closed_weekdays()           from public, anon, authenticated;
 revoke execute on function public.check_booking_slot(date, text, date) from public, anon, authenticated;
 grant  execute on function public.claim_pending_emails(integer)   to service_role;
+revoke execute on function public.ping_push_sender()              from public, anon, authenticated;
+revoke execute on function public.claim_pending_pushes(integer)   from public, anon, authenticated;
+grant  execute on function public.claim_pending_pushes(integer)   to service_role;
+revoke execute on function public.register_push_token(text, text) from public, anon;
+revoke execute on function public.unregister_push_token(text)     from public, anon;
+revoke execute on function public.mark_notification_read(uuid)    from public, anon;
+grant  execute on function public.register_push_token(text, text) to authenticated, service_role;
+grant  execute on function public.unregister_push_token(text)     to authenticated, service_role;
+grant  execute on function public.mark_notification_read(uuid)    to authenticated, service_role;
 revoke execute on function public.send_appointment_reminders()    from public, anon, authenticated;
 grant  execute on function public.send_appointment_reminders()    to service_role;
 grant  execute on function public.shop_closed_weekdays()           to service_role;
@@ -2084,6 +2225,7 @@ alter table public.booking_messages enable row level security;
 alter table public.payment_sessions enable row level security;
 alter table public.slot_waitlist    enable row level security;
 alter table public.audit_log        enable row level security;
+alter table public.push_tokens      enable row level security;
 
 -- profiles: read self; staff read all; mechanics read the customers of their
 -- assigned jobs. Updates only via update_my_name() / update_my_contact() /
@@ -2179,6 +2321,12 @@ create policy "bookings update" on public.bookings
 create policy "notifications read" on public.notifications
   for select to authenticated
   using (user_id = (select auth.uid()) or (select public.is_staff()));
+
+-- push_tokens: users see their own devices; writes go through
+-- register_push_token() / unregister_push_token().
+create policy "push tokens read own" on public.push_tokens
+  for select to authenticated
+  using (user_id = (select auth.uid()));
 
 -- shop_closures: everyone reads; staff add and remove.
 create policy "closures read" on public.shop_closures

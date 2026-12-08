@@ -1,9 +1,14 @@
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
+import { unregisterPush } from './push';
 import { supabase } from './supabase';
 
-export const logout = () => supabase.auth.signOut();
+// Removes this phone's push token first, while the session can still do it.
+export const logout = async () => {
+  await unregisterPush();
+  return supabase.auth.signOut();
+};
 
 // Google sign-in (Supabase OAuth, implicit flow: the tokens come back in the
 // redirect URL's #fragment).

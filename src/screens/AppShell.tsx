@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../hooks/useAppData';
 import { ACTIVE_STATUSES, CLOSED_STATUSES, DEV_VIEW_SWITCH } from '../lib/constants';
 import { t } from '../lib/i18n';
+import { listenForPushTaps, registerPush, setBadge } from '../lib/push';
+import type { PushData } from '../lib/push';
 import { supabase } from '../lib/supabase';
 import type { AppCtx, Flash, Notice, Profile, Screen } from '../lib/types';
 import { AppHeader } from '../ui/AppHeader';
@@ -140,6 +142,38 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     if (Platform.OS === 'ios' && (target === 'history' || n.kind === 'message')) setTimeout(open, 450);
     else open();
   };
+
+  // Phones: register for push once signed in, and keep the icon badge in step with the bell.
+  useEffect(() => {
+    registerPush();
+  }, [profile.id]);
+  useEffect(() => {
+    if (loaded) setBadge(unread);
+  }, [loaded, unread]);
+
+  // A tapped push opens like the same notification in the bell. Listening starts
+  // once the data has loaded, so the booking it is about can be found.
+  const openPush = useEffectEvent((data: PushData) => {
+    if (!data.notificationId) return;
+    const n: Notice = notices.find((x) => x.id === data.notificationId) ?? {
+      id: data.notificationId,
+      user_id: profile.id,
+      booking_id: data.bookingId ?? null,
+      subject: '',
+      created_at: '',
+      read_at: null,
+      kind: data.kind === 'message' || data.kind === 'waitlist' ? data.kind : '',
+    };
+    supabase.rpc('mark_notification_read', { target: n.id }).then(() => sync());
+    // Not loaded yet (e.g. a job assigned a moment ago): show the list instead.
+    if (canOpenNotice(n)) openNotice(n);
+    else openBell();
+  });
+  useEffect(() => {
+    if (!loaded) return;
+    return listenForPushTaps(openPush);
+  }, [loaded]);
+
   const threadBooking = threadId ? bookings.find((b) => b.id === threadId) : undefined;
 
   const tabs: Tab[] = isStaff
