@@ -1,13 +1,14 @@
-import { colors } from '../ui/theme';
+import { printColors as colors } from '../ui/theme';
 import { MONTHS } from './constants';
-import { fmtDateTime, labelFromKey, pad, toDay } from './format';
+import { fmtDateTime, formatPhone, labelFromKey, pad, toDay } from './format';
 import { esc, extrasTotal, isPaid, itemsOf, money, paymentLabel, receiptTotals } from './receipt';
 import type { Booking, BookingItem } from './types';
 
 // Monthly sales report for staff. A sale is a Completed job, counted on the day
 // it was completed (closed bookings never change again, except for recording
 // the payment, which leaves updated_at alone). Amounts are the job's final
-// total: booked services + approved parts and labour + any adjustment.
+// total: booked services + approved parts and labour − discount ± any
+// adjustment.
 
 export type MonthKey = { year: number; month: number }; // month is 0-11
 
@@ -32,7 +33,9 @@ export type SalesReport = {
   total: number;
   services: number; // booked service prices
   extras: number; // approved parts and labour
-  adjustments: number; // discounts (negative) and extra charges
+  discounts: number; // promo, senior/PWD and loyalty discounts (positive pesos)
+  discountJobs: number;
+  adjustments: number; // other price changes typed in by staff (negative = cheaper)
   collected: number;
   outstanding: number;
   outstandingJobs: number;
@@ -52,6 +55,8 @@ export function salesReport(bookings: Booking[], items: BookingItem[], month: Mo
   let total = 0;
   let services = 0;
   let extras = 0;
+  let discounts = 0;
+  let discountJobs = 0;
   let collected = 0;
   let outstandingJobs = 0;
   const methods = new Map<string, SalesRow>();
@@ -66,8 +71,11 @@ export function salesReport(bookings: Booking[], items: BookingItem[], month: Mo
 
   for (const b of jobsList) {
     const list = itemsOf(items, b.id);
-    const amount = receiptTotals(b, list).total;
+    const totals = receiptTotals(b, list);
+    const amount = totals.total;
     total += amount;
+    discounts += totals.discount;
+    if (totals.discount > 0) discountJobs += 1;
     services += Number(b.price);
     extras += extrasTotal(list);
     if (isPaid(b)) collected += amount;
@@ -84,7 +92,9 @@ export function salesReport(bookings: Booking[], items: BookingItem[], month: Mo
     total,
     services,
     extras,
-    adjustments: total - services - extras,
+    discounts,
+    discountJobs,
+    adjustments: total - services - extras + discounts,
     collected,
     outstanding: total - collected,
     outstandingJobs,
@@ -107,7 +117,8 @@ export function reportHtml(r: SalesReport, items: BookingItem[], preparedBy: str
     ['Completed jobs', String(r.jobs)],
     ['Booked services', money(r.services)],
     ['Parts and labour', money(r.extras)],
-    ...(Math.abs(r.adjustments) >= 0.005 ? [[r.adjustments < 0 ? 'Discounts' : 'Adjustments', `${r.adjustments < 0 ? '−' : '+'}${money(Math.abs(r.adjustments))}`]] : []),
+    ...(r.discounts > 0 ? [[`Discounts (${r.discountJobs} job${r.discountJobs === 1 ? '' : 's'})`, `−${money(r.discounts)}`]] : []),
+    ...(Math.abs(r.adjustments) >= 0.005 ? [[r.adjustments < 0 ? 'Other discounts' : 'Adjustments', `${r.adjustments < 0 ? '−' : '+'}${money(Math.abs(r.adjustments))}`]] : []),
     ['Total sales', money(r.total)],
     ['Collected', money(r.collected)],
     ['Awaiting payment', `${money(r.outstanding)} (${r.outstandingJobs} job${r.outstandingJobs === 1 ? '' : 's'})`],
@@ -156,3 +167,83 @@ export function reportHtml(r: SalesReport, items: BookingItem[], preparedBy: str
   <div class="foot">Service prices are as booked; parts and labour count only when the customer approved them.</div>
 </div></body></html>`;
 }
+
+// ---------------------------------------------------------------------------
+// CSV exports (open in Excel or Google Sheets)
+// ---------------------------------------------------------------------------
+
+// One CSV cell: quoted when needed; a leading = + - @ is escaped so a
+// spreadsheet never runs it as a formula.
+const cell = (v: string | number | null | undefined) => {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '';
+  const text = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+// The byte-order mark makes Excel read the file as UTF-8 (₱, ñ).
+const toCsv = (rows: (string | number | null | undefined)[][]) => '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+
+const DISCOUNT_NAMES: Record<Booking['discount_kind'], string> = { '': '', promo: 'Promo', senior: 'Senior citizen', pwd: 'PWD', loyalty: 'Loyalty' };
+
+// The month's completed jobs, one row each (same jobs as the sales report).
+export function salesCsv(r: SalesReport, items: BookingItem[]) {
+  const header = [
+    'Ticket', 'Completed', 'Appointment', 'Customer', 'Mobile', 'Motorcycle', 'Plate', 'Services', 'Mechanic',
+    'Services (PHP)', 'Parts and labour (PHP)', 'Discount type', 'Discount code', 'Discount (PHP)', 'Adjustment (PHP)', 'Total (PHP)',
+    'Payment', 'Paid at', 'Online reference',
+  ];
+  const rows = r.jobsList.map((b) => {
+    const list = itemsOf(items, b.id);
+    const totals = receiptTotals(b, list);
+    return [
+      b.ticket,
+      fmtDateTime(b.updated_at),
+      `${b.service_date} ${b.time_slot}`,
+      b.profiles?.full_name ?? '',
+      b.profiles?.phone ? formatPhone(b.profiles.phone) : '',
+      b.motorcycles?.model ?? '',
+      b.motorcycles?.plate ?? '',
+      b.service_title,
+      b.mechanic?.full_name ?? '',
+      Number(b.price),
+      extrasTotal(list),
+      DISCOUNT_NAMES[b.discount_kind] ?? '',
+      b.discount_kind === 'promo' ? b.discount_code : '', // senior / PWD ID numbers stay out of exports
+      totals.discount,
+      totals.adjustment,
+      totals.total,
+      paymentLabel(b.payment_method),
+      b.paid_at ? fmtDateTime(b.paid_at) : '',
+      b.payment_ref,
+    ];
+  });
+  return toCsv([header, ...rows, [], ['Total', '', '', '', '', '', '', '', '', r.services, r.extras, '', '', r.discounts, r.adjustments, r.total]]);
+}
+
+// Every booking with an appointment in the month, whatever its status.
+export function bookingsCsv(bookings: Booking[], month: MonthKey) {
+  const prefix = monthPrefix(month);
+  const list = bookings.filter((b) => b.service_date.startsWith(prefix)).sort((a, b) => a.service_date.localeCompare(b.service_date) || a.time_slot.localeCompare(b.time_slot));
+  const header = ['Ticket', 'Date', 'Time', 'Status', 'Customer', 'Mobile', 'Walk-in', 'Motorcycle', 'Plate', 'Services', 'Booked price (PHP)', 'Discount type', 'Final price (PHP)', 'Mechanic', 'Booked on', 'Cancel reason'];
+  const rows = list.map((b) => [
+    b.ticket,
+    b.service_date,
+    b.time_slot,
+    b.status,
+    b.profiles?.full_name ?? '',
+    b.profiles?.phone ? formatPhone(b.profiles.phone) : '',
+    b.customer_id ? 'No' : 'Yes',
+    b.motorcycles?.model ?? '',
+    b.motorcycles?.plate ?? '',
+    b.service_title,
+    Number(b.price),
+    DISCOUNT_NAMES[b.discount_kind] ?? '',
+    b.status === 'Completed' ? Number(b.final_price ?? b.price) : null,
+    b.mechanic?.full_name ?? '',
+    fmtDateTime(b.created_at),
+    b.cancel_reason,
+  ]);
+  return { csv: toCsv([header, ...rows]), count: list.length };
+}
+
+export const csvName = (kind: 'sales' | 'bookings', month: MonthKey) => `motocare-${kind}-${monthPrefix(month)}.csv`;

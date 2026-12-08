@@ -10,7 +10,7 @@ import type { AppCtx, Booking, Message } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
 import { EmptyState } from '../../ui/EmptyState';
 import { IconButton } from '../../ui/IconButton';
-import { colors, radius, spacing, type } from '../../ui/theme';
+import { colors, radius, spacing, statusBarStyle, type } from '../../ui/theme';
 
 const MAX_LENGTH = 1000;
 const CLOSED_AFTER_DAYS = 30; // matches prepare_message() in the database
@@ -85,7 +85,7 @@ export function MessageThread({ booking, ctx, onClose }: { booking: Booking; ctx
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.safe}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={statusBarStyle} />
         <KeyboardAvoidingView style={s.frame} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={s.topBar}>
             <IconButton icon="arrow-back" onPress={onClose} accessibilityLabel={t('Back')} />

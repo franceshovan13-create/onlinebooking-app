@@ -7,6 +7,7 @@ import { digitsOnly, fmtDateTime, labelFromKey, peso } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Motorcycle } from '../../lib/types';
 import { isPaid } from '../../lib/receipt';
+import { loyaltyProgress } from '../../lib/discount';
 import { Banner } from '../../ui/Banner';
 import { serviceReminder } from '../../ui/BikeCard';
 import { Button } from '../../ui/Button';
@@ -50,6 +51,7 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
   const { profile, bikes, activeBookings, completedBookings, notices, services, go } = ctx;
   // Finished repairs waiting to be paid (newest first).
   const unpaid = completedBookings.filter((b) => !isPaid(b));
+  const loyalty = loyaltyProgress(profile.id, ctx.bookings, ctx.settings);
   const [bikeIdx, setBikeIdx] = useState(0);
   const [editingOdo, setEditingOdo] = useState(false);
 
@@ -205,6 +207,31 @@ export function HomeScreen({ ctx }: { ctx: AppCtx }) {
         </Section>
       )}
 
+      {loyalty && (
+        <Section title={t('Loyalty card')}>
+          <Card>
+            <View style={s.stamps} accessible accessibilityLabel={t('{n} of {total} visits stamped', { n: loyalty.stamps, total: loyalty.every - 1 })}>
+              {Array.from({ length: loyalty.every }, (_, i) => {
+                const reward = i === loyalty.every - 1;
+                const filled = i < loyalty.stamps;
+                return (
+                  <View key={i} style={[s.stamp, filled && s.stampOn, reward && s.stampReward]}>
+                    <Ionicons name={reward ? 'gift-outline' : filled ? 'checkmark' : 'ellipse-outline'} size={reward ? 16 : 14} color={filled ? colors.onAccent : reward ? colors.accentInk : colors.muted} />
+                  </View>
+                );
+              })}
+            </View>
+            <Text style={s.loyaltyText}>
+              {loyalty.nextIsReward
+                ? t('Your next completed visit gets {n}% off. Thank you for coming back!', { n: loyalty.percent })
+                : loyalty.left === 1
+                  ? t('1 more visit, then your next one gets {n}% off.', { n: loyalty.percent })
+                  : t('{left} more visits, then your next one gets {n}% off.', { left: loyalty.left, n: loyalty.percent })}
+            </Text>
+          </Card>
+        </Section>
+      )}
+
       <Section title={t('Recent updates')} actionLabel={notices.length > 0 ? t('See all') : undefined} onAction={ctx.openNotices}>
         {notices.length === 0 ? (
           <Text style={s.muted}>{t('No updates yet.')}</Text>
@@ -303,4 +330,9 @@ const s = StyleSheet.create({
   quickIcon: { width: 34, height: 34, borderRadius: radius.full, backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentLine, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
   quickTitle: { ...type.label, lineHeight: 18, height: 36 },
   quickPrice: { ...type.label, fontWeight: '700', marginTop: 'auto' },
+  stamps: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  stamp: { width: 30, height: 30, borderRadius: radius.full, borderWidth: 1.5, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  stampOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  stampReward: { borderColor: colors.accentInk, borderStyle: 'dashed' },
+  loyaltyText: { ...type.subhead, marginTop: spacing.smd },
 });

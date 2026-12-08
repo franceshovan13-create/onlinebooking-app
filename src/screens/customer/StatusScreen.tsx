@@ -5,7 +5,8 @@ import { confirmAction } from '../../lib/confirm';
 import { fmtDateTime, getSteps, labelFromKey, peso } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { slotLabel } from '../../lib/schedule';
-import { extrasTotal, itemLabel, itemsOf, lineTotal, pendingOf } from '../../lib/receipt';
+import { itemLabel, itemsOf, lineTotal, pendingOf, receiptTotals } from '../../lib/receipt';
+import { discountLabel } from '../../lib/discount';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Approval, Booking, BookingItem, WaitlistEntry } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
@@ -18,10 +19,12 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { ApprovalBadge, StatusBadge } from '../../ui/StatusBadge';
 import { colors, radius, spacing, type } from '../../ui/theme';
 import { RescheduleSheet } from '../shared/RescheduleSheet';
+import { PhotoStrip } from '../../ui/JobPhotos';
+import { photosOf } from '../../lib/photos';
 
 // Customer tab: Status (live repair progress)
 export function StatusScreen({ ctx }: { ctx: AppCtx }) {
-  const { activeBookings, bikes, notices, items, waitlist, say, sync, go, openThread } = ctx;
+  const { activeBookings, bikes, notices, items, photos, waitlist, say, sync, go, openThread } = ctx;
   const [working, setWorking] = useState(false);
   const [moving, setMoving] = useState<Booking | null>(null);
 
@@ -72,6 +75,9 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
           const steps = getSteps(b.status);
           const extras = itemsOf(items, b.id);
           const waiting = pendingOf(extras);
+          const jobPhotos = photosOf(photos, b.id);
+          // Photos linked to an item show next to it; the rest show together.
+          const loosePhotos = jobPhotos.filter((p) => !p.item_id || !extras.some((i) => i.id === p.item_id));
           return (
             <Card key={b.id} style={[{ marginBottom: spacing.md }, b.id === ctx.focusBookingId && s.focused]}>
               <View style={s.head}>
@@ -82,6 +88,13 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
               <Text style={s.sub}>
                 {b.motorcycles?.model} · {labelFromKey(b.service_date)}, {b.time_slot}
               </Text>
+
+              {!!b.discount_kind && extras.length === 0 && (
+                <View style={s.discount}>
+                  <Ionicons name="pricetag-outline" size={14} color={colors.accentInk} />
+                  <Text style={s.discountText}>{discountLabel(b)}</Text>
+                </View>
+              )}
 
               {b.status === 'Delayed' && <Banner type="error" title={t('Delayed')} text={b.delay_reason || t('The shop will update you soon.')} style={{ marginTop: spacing.smd }} />}
               {!!b.mechanic_notes && <Banner type="info" title={t('Note from the mechanic')} text={b.mechanic_notes} style={{ marginTop: spacing.smd }} />}
@@ -111,6 +124,7 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
                         <Text style={[s.extraLabel, i.approval === 'declined' && s.struck]}>{itemLabel(i)}</Text>
                         <Text style={[s.extraPrice, i.approval === 'declined' && s.struck]}>{peso(lineTotal(i))}</Text>
                       </View>
+                      <PhotoStrip photos={jobPhotos.filter((p) => p.item_id === i.id)} ctx={ctx} size={60} />
                       {i.approval === 'pending' ? (
                         <ButtonRow style={{ marginTop: spacing.xs }}>
                           <Button title={t('Approve')} size="sm" icon="checkmark" disabled={working} onPress={() => answer(i, 'approved')} />
@@ -121,7 +135,15 @@ export function StatusScreen({ ctx }: { ctx: AppCtx }) {
                       )}
                     </View>
                   ))}
-                  <InfoRow label={t('Estimated total')} value={peso(Number(b.price) + extrasTotal(extras))} strong />
+                  {receiptTotals(b, extras).discount > 0 && <InfoRow label={discountLabel(b)} value={`−${peso(receiptTotals(b, extras).discount)}`} />}
+                  <InfoRow label={t('Estimated total')} value={peso(receiptTotals(b, extras).total)} strong />
+                </View>
+              )}
+
+              {loosePhotos.length > 0 && (
+                <View style={s.extras}>
+                  <Text style={s.extrasTitle}>{t('Photos from the shop')}</Text>
+                  <PhotoStrip photos={loosePhotos} ctx={ctx} />
                 </View>
               )}
 
@@ -215,4 +237,6 @@ const s = StyleSheet.create({
   extraLabel: { ...type.label, fontWeight: '500', flex: 1 },
   extraPrice: type.label,
   struck: { color: colors.hint, textDecorationLine: 'line-through' },
+  discount: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm },
+  discountText: { ...type.caption, color: colors.accentInk, fontWeight: '600' },
 });

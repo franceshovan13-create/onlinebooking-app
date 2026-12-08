@@ -261,7 +261,7 @@ const c = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   name: { ...type.bodyStrong, flexShrink: 1 },
   roleTag: { paddingHorizontal: spacing.sm, paddingVertical: 1, borderRadius: radius.full, backgroundColor: colors.primarySoft },
-  roleText: { ...type.caption, color: colors.primary, fontWeight: '600' },
+  roleText: { ...type.caption, color: colors.accentInk, fontWeight: '600' },
   email: { ...type.subhead, fontSize: 13, marginTop: 1 },
   bikes: { ...type.caption, marginTop: 2 },
   expanded: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },

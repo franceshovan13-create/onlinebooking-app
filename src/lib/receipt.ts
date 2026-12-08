@@ -1,14 +1,17 @@
 import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { colors } from '../ui/theme';
+import { File, Paths } from 'expo-file-system';
+import { printColors as colors } from '../ui/theme';
+import { discountLabel, discountOn } from './discount';
 import { fmtDateTime, formatPhone, labelFromKey } from './format';
 import type { Booking, BookingItem, PaymentMethod, Review } from './types';
 
 // The receipt is the booked services' prices plus the approved parts and
-// labour added on the job (pending and declined items don't count). A
-// completed job's final price may differ (discount or extra charge); the
-// difference shows as an adjustment.
+// labour added on the job (pending and declined items don't count), less the
+// job's discount (promo, senior/PWD, loyalty). A completed job's final price
+// may still differ (a price staff typed in); that difference shows as an
+// adjustment.
 
 export const itemsOf = (items: BookingItem[], bookingId: string) => items.filter((i) => i.booking_id === bookingId);
 export const approvedOf = (list: BookingItem[]) => list.filter((i) => i.approval === 'approved');
@@ -20,8 +23,13 @@ export const pendingTotal = (list: BookingItem[]) => pendingOf(list).reduce((sum
 
 export function receiptTotals(b: Booking, list: BookingItem[]) {
   const subtotal = Number(b.price) + extrasTotal(list);
-  const total = b.status === 'Completed' ? Number(b.final_price ?? b.price) : subtotal;
-  return { subtotal, total, adjustment: total - subtotal };
+  const completed = b.status === 'Completed';
+  // Completed: the amount the database recorded. Open: an estimate (a loyalty
+  // reward is only known once the job is completed).
+  const discount = completed ? Number(b.discount_total ?? 0) : discountOn(b, subtotal);
+  const total = completed ? Number(b.final_price ?? b.price) : subtotal - discount;
+  const adjustment = Math.round((total - (subtotal - discount)) * 100) / 100;
+  return { subtotal, discount, discountLabel: discount > 0 ? discountLabel(b) : '', total, adjustment };
 }
 
 export const PAYMENT_METHODS: { key: Exclude<PaymentMethod, 'other'>; label: string }[] = [
@@ -42,7 +50,7 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 
 // A printable one-page receipt.
 export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
-  const { subtotal, total, adjustment } = receiptTotals(b, list);
+  const { subtotal, discount, discountLabel: discountName, total, adjustment } = receiptTotals(b, list);
   const row = (label: string, value: string, opts: { strong?: boolean; sub?: string } = {}) =>
     `<tr${opts.strong ? ' class="strong"' : ''}><td>${esc(label)}${opts.sub ? `<div class="sub">${esc(opts.sub)}</div>` : ''}</td><td class="num">${esc(value)}</td></tr>`;
 
@@ -53,8 +61,9 @@ export function receiptHtml(b: Booking, list: BookingItem[], review?: Review) {
     ...approved.map((i) => row(itemLabel(i), money(lineTotal(i)), { sub: `${i.kind === 'part' ? 'Part' : 'Labour'}${i.qty > 1 ? ` · ${money(Number(i.unit_price))} each` : ''}` })),
   ];
   const totals = [
-    ...(approved.length > 0 || adjustment !== 0 ? [row('Subtotal', money(subtotal))] : []),
-    ...(adjustment !== 0 ? [row(adjustment < 0 ? 'Discount' : 'Adjustment', `${adjustment < 0 ? '−' : '+'}${money(Math.abs(adjustment))}`)] : []),
+    ...(approved.length > 0 || adjustment !== 0 || discount > 0 ? [row('Subtotal', money(subtotal))] : []),
+    ...(discount > 0 ? [row(discountName, `−${money(discount)}`)] : []),
+    ...(adjustment !== 0 ? [row(adjustment < 0 ? 'Other discount' : 'Adjustment', `${adjustment < 0 ? '−' : '+'}${money(Math.abs(adjustment))}`)] : []),
     row(paid ? 'Total paid' : 'Amount due', money(total), { strong: true }),
   ];
   const info = [
@@ -122,4 +131,26 @@ export async function shareHtml(html: string, title: string) {
   } else {
     await Print.printAsync({ uri });
   }
+}
+
+// Saves a text file (e.g. a CSV export). Phones: write it to the cache and
+// open the share sheet (save to Files / Drive, send by email). Web: download it.
+export async function shareTextFile(text: string, name: string, mimeType: string) {
+  if (Platform.OS === 'web') {
+    const url = URL.createObjectURL(new Blob([text], { type: `${mimeType};charset=utf-8` }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+  const file = new File(Paths.cache, name);
+  if (file.exists) file.delete();
+  file.create();
+  await file.write(text);
+  if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
+  await Sharing.shareAsync(file.uri, { mimeType, UTI: 'public.comma-separated-values-text', dialogTitle: name });
 }

@@ -417,4 +417,43 @@ export const fil: Record<string, string> = {
   // Forms
   'Show password': 'Ipakita ang password',
   'Hide password': 'Itago ang password',
+
+  // Discounts and loyalty
+  '{n} off': '{n} off',
+  'Promo {code} ({rate})': 'Promo {code} ({rate})',
+  'Senior citizen discount ({rate})': 'Senior citizen discount ({rate})',
+  'PWD discount ({rate})': 'PWD discount ({rate})',
+  'Loyalty reward ({rate})': 'Loyalty reward ({rate})',
+  'Other discount': 'Iba pang diskwento',
+  'Promo code': 'Promo code',
+  'Remove promo code': 'Alisin ang promo code',
+  'Loyalty reward': 'Loyalty reward',
+  'This visit gets {n}% off as a thank-you for coming back.': 'May {n}% off ang visit na ito, pasasalamat sa pagbabalik mo.',
+  'Senior citizen or PWD? Show your ID at the shop for {n}% off. One discount per job.': 'Senior citizen o PWD? Ipakita ang ID mo sa shop para sa {n}% off. Isang discount lang bawat job.',
+  'Loyalty card': 'Loyalty card',
+  '{n} of {total} visits stamped': '{n} sa {total} na visit ang may tatak',
+  'Your next completed visit gets {n}% off. Thank you for coming back!': 'May {n}% off ang susunod mong visit. Salamat sa pagbabalik!',
+  '1 more visit, then your next one gets {n}% off.': 'Isa pang visit, tapos may {n}% off na ang susunod.',
+  '{left} more visits, then your next one gets {n}% off.': '{left} pang visit, tapos may {n}% off na ang susunod.',
+
+  // Job photos
+  Photos: 'Mga litrato',
+  'Photos from the shop': 'Mga litrato mula sa shop',
+  Before: 'Bago',
+  Issue: 'Sira',
+  After: 'Pagkatapos',
+  'Open photo': 'Buksan ang litrato',
+  'Allow camera access in Settings to take photos.': 'Payagan ang camera sa Settings para makakuha ng litrato.',
+
+  // Appearance
+  Appearance: 'Itsura',
+  System: 'Sundan ang phone',
+  Light: 'Maliwanag',
+  Dark: 'Madilim',
+  'Change the look?': 'Palitan ang itsura?',
+  'MotoCare will restart to apply the new colours.': 'Magre-restart ang MotoCare para magamit ang bagong kulay.',
+  Restart: 'I-restart',
+  'System follows your phone’s light or dark setting when MotoCare starts.': 'Sinusundan ng "Sundan ang phone" ang light o dark setting ng phone mo pagbukas ng MotoCare.',
+  Close: 'Isara',
+  Apply: 'Gamitin',
 };

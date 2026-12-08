@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { toDay } from '../lib/format';
-import type { Booking, BookingItem, Closure, Motorcycle, Notice, Profile, Review, Service, ShopSettings, TakenSlot, WaitlistEntry } from '../lib/types';
+import type { Booking, BookingItem, BookingPhoto, Closure, Motorcycle, Notice, Profile, PromoCode, Review, Service, ShopSettings, TakenSlot, WaitlistEntry } from '../lib/types';
 
 type Lists = {
   allBookings: Booking[];
@@ -13,6 +13,8 @@ type Lists = {
   people: Profile[];
   items: BookingItem[];
   reviews: Review[];
+  photos: BookingPhoto[];
+  promos: PromoCode[];
   waitlist: WaitlistEntry[];
   settings: ShopSettings;
 };
@@ -20,7 +22,10 @@ type AppData = Lists & { loaded: boolean; loadError: string };
 // A list is null when its query failed, so the last good copy is kept.
 type FetchResult = { [K in keyof Lists]: Lists[K] | null } & { error: string };
 
-const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], waitlist: [], settings: { slot_capacity: 1 }, loaded: false, loadError: '' };
+const DEFAULT_SETTINGS: ShopSettings = { slot_capacity: 1, loyalty_every: 0, loyalty_percent: 10, senior_pwd_percent: 20 };
+const SETTINGS_SELECT = 'slot_capacity, loyalty_every, loyalty_percent, senior_pwd_percent';
+
+const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], photos: [], promos: [], waitlist: [], settings: DEFAULT_SETTINGS, loaded: false, loadError: '' };
 
 // How long to wait after a live change before re-fetching (changes in that window are batched).
 const LIVE_DEBOUNCE_MS = 400;
@@ -35,10 +40,17 @@ const BOOKING_SELECT =
 // - services always lists at least the booked service, with numeric prices.
 const normalize = (b: Booking): Booking => {
   const services = (b.services?.length ? b.services : [{ id: b.service_id, title: b.service_title, price: b.price }]).map((x) => ({ ...x, price: Number(x.price) }));
+  // numeric columns can arrive as strings
+  const money = {
+    discount_percent: Number(b.discount_percent ?? 0),
+    discount_amount: Number(b.discount_amount ?? 0),
+    discount_total: b.discount_total === null || b.discount_total === undefined ? null : Number(b.discount_total),
+  };
   return b.customer_id
-    ? { ...b, services }
+    ? { ...b, ...money, services }
     : {
         ...b,
+        ...money,
         services,
         profiles: { full_name: b.walk_in_name, email: '', phone: b.walk_in_phone, address: '' },
         motorcycles: { model: b.walk_in_bike, plate: b.walk_in_plate, odometer: 0 },
@@ -49,7 +61,7 @@ const normalize = (b: Booking): Booking => {
 // what each user is allowed to see.
 async function fetchAll(me: Profile): Promise<FetchResult> {
   const today = toDay(new Date()).key;
-  const [b, m, n, s, t, c, p, i, r, g, w] = await Promise.all([
+  const [b, m, n, s, t, c, p, i, r, g, w, ph, pr] = await Promise.all([
     supabase.from('bookings').select(BOOKING_SELECT).order('created_at', { ascending: false }),
     supabase.from('motorcycles').select('*').order('created_at', { ascending: false }),
     // Staff may read every notification (for booking activity), but the bell only shows their own.
@@ -62,13 +74,17 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
       : Promise.resolve({ data: [] as Profile[], error: null }),
     supabase.from('booking_items').select('*').order('created_at'),
     supabase.from('booking_reviews').select('*').order('created_at', { ascending: false }),
-    supabase.from('shop_settings').select('slot_capacity').maybeSingle(),
+    supabase.from('shop_settings').select(SETTINGS_SELECT).maybeSingle(),
     // Only customers wait for slots (staff could read everyone's).
     me.role === 'customer'
       ? supabase.from('slot_waitlist').select('*').eq('customer_id', me.id).gt('service_date', today).order('service_date')
       : Promise.resolve({ data: [] as WaitlistEntry[], error: null }),
+    supabase.from('booking_photos').select('*').order('created_at'),
+    me.role === 'staff'
+      ? supabase.from('promo_codes').select('*').order('created_at', { ascending: false })
+      : Promise.resolve({ data: [] as PromoCode[], error: null }),
   ]);
-  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error || w.error;
+  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error || w.error || ph.error || pr.error;
   return {
     allBookings: (b.data as unknown as Booking[] | null)?.map(normalize) ?? null,
     allBikes: (m.data as Motorcycle[] | null) ?? null,
@@ -81,7 +97,23 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     items: (i.data as BookingItem[] | null)?.map((x) => ({ ...x, unit_price: Number(x.unit_price) })) ?? null,
     reviews: (r.data as Review[] | null) ?? null,
     waitlist: (w.data as WaitlistEntry[] | null) ?? null,
-    settings: g.error ? null : ((g.data as ShopSettings | null) ?? { slot_capacity: 1 }),
+    photos: (ph.data as BookingPhoto[] | null) ?? null,
+    promos:
+      (pr.data as PromoCode[] | null)?.map((x) => ({
+        ...x,
+        percent_off: x.percent_off === null ? null : Number(x.percent_off),
+        amount_off: x.amount_off === null ? null : Number(x.amount_off),
+      })) ?? null,
+    settings: g.error
+      ? null
+      : g.data
+        ? {
+            slot_capacity: Number(g.data.slot_capacity),
+            loyalty_every: Number(g.data.loyalty_every),
+            loyalty_percent: Number(g.data.loyalty_percent),
+            senior_pwd_percent: Number(g.data.senior_pwd_percent),
+          }
+        : DEFAULT_SETTINGS,
     error: firstError ? firstError.message : '',
   };
 }
@@ -97,6 +129,8 @@ const merge = (prev: AppData, r: FetchResult): AppData => ({
   items: r.items ?? prev.items,
   reviews: r.reviews ?? prev.reviews,
   waitlist: r.waitlist ?? prev.waitlist,
+  photos: r.photos ?? prev.photos,
+  promos: r.promos ?? prev.promos,
   settings: r.settings ?? prev.settings,
   loaded: true,
   loadError: r.error,
@@ -112,7 +146,7 @@ export function useAppData(me: Profile) {
     setData((prev) => merge(prev, r));
   }, [me]);
 
-  // first load + live updates: refresh whenever a booking, notification, item or review changes
+  // first load + live updates: refresh whenever a booking, notification, item, review or photo changes
   // (closed days have no live feed; they refresh with everything else)
   useEffect(() => {
     let active = true;
@@ -135,6 +169,7 @@ export function useAppData(me: Profile) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, refreshSoon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_items' }, refreshSoon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_reviews' }, refreshSoon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_photos' }, refreshSoon)
       .subscribe();
     return () => {
       active = false;

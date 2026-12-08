@@ -16,6 +16,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { Section } from '../../ui/Section';
 import { Badge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
+import { DiscountSettings } from './DiscountSettings';
 import { colors, spacing, type } from '../../ui/theme';
 
 type Edit = { title: string; price: string };
@@ -125,7 +126,7 @@ export function ServicesScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <ScreenHeader title="Services & prices" subtitle="Prices apply to new bookings right away; existing bookings keep theirs. Slot capacity is at the top, closed days at the bottom." />
+      <ScreenHeader title="Services & prices" subtitle="Prices apply to new bookings right away; existing bookings keep theirs. Slot capacity and discounts are at the top, closed days at the bottom." />
 
       <Section title="Bikes per time slot">
         <Card>
@@ -142,6 +143,8 @@ export function ServicesScreen({ ctx }: { ctx: AppCtx }) {
           </Text>
         </Card>
       </Section>
+
+      <DiscountSettings ctx={ctx} />
 
       <Section title="Add a service">
         <Card>

@@ -14,7 +14,7 @@ import { NotificationsPanel } from '../ui/NotificationsPanel';
 import { ProfilePanel } from '../ui/ProfilePanel';
 import { TabBar } from '../ui/TabBar';
 import type { Tab } from '../ui/TabBar';
-import { colors, spacing } from '../ui/theme';
+import { colors, spacing, statusBarStyle } from '../ui/theme';
 import { BookScreen } from './customer/BookScreen';
 import { GarageScreen } from './customer/GarageScreen';
 import { HomeScreen } from './customer/HomeScreen';
@@ -50,7 +50,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   // Booking whose conversation is open.
   const [threadId, setThreadId] = useState<string | null>(null);
 
-  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, waitlist, settings, loaded, loadError, sync } = useAppData(profile);
+  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, photos, promos, waitlist, settings, loaded, loadError, sync } = useAppData(profile);
   const banner: Flash | null = flash ?? (loadError ? { type: 'error', text: loadError } : null);
 
   const say = useCallback((type: 'error' | 'ok', text: string) => setFlash({ type, text }), []);
@@ -102,6 +102,8 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     settings,
     items,
     reviews,
+    photos,
+    promos,
     waitlist,
     activeBookings: bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)),
     completedBookings: bookings.filter((b) => b.status === 'Completed'),
@@ -163,7 +165,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
 
   return (
     <SafeAreaView style={shell.safe} edges={['top', 'left', 'right']}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={statusBarStyle} />
 
       <AppHeader
         name={profile.full_name}

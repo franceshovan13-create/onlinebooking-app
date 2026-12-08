@@ -19,6 +19,7 @@ import { Card } from './Card';
 import { Chip } from './Chip';
 import { LegalSheet } from './LegalSheet';
 import { ListGroup, ListRow } from './List';
+import { getThemePref, setThemePref, THEME_PREFS } from './scheme';
 import { Section } from './Section';
 import { Sheet } from './Sheet';
 import { TextField } from './TextField';
@@ -221,6 +222,24 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
         </View>
       </Section>
 
+      <Section title={t('Appearance')}>
+        <View style={p.langRow}>
+          {THEME_PREFS.map((x) => (
+            <Chip
+              key={x.key}
+              label={t(x.label)}
+              selected={getThemePref() === x.key}
+              onPress={async () => {
+                if (x.key === getThemePref()) return;
+                const sure = await confirmAction(t('Change the look?'), t('MotoCare will restart to apply the new colours.'), t('Restart'));
+                if (sure) await setThemePref(x.key);
+              }}
+            />
+          ))}
+        </View>
+        <Text style={p.hint}>{t('System follows your phone’s light or dark setting when MotoCare starts.')}</Text>
+      </Section>
+
       <Section title={t('Name')}>
         <Card>
           <TextField value={nameInput} onChangeText={setNameInput} placeholder={t('Full name')} accessibilityLabel={t('Full name')} autoCapitalize="words" maxLength={60} />
@@ -349,6 +368,7 @@ const p = StyleSheet.create({
   statValue: { ...type.title, fontSize: 22 },
   statLabel: { ...type.caption, color: colors.sub, marginTop: 2 },
   langRow: { flexDirection: 'row', gap: spacing.sm },
+  hint: { ...type.caption, marginTop: spacing.sm },
   deleteLink: { alignSelf: 'center', marginTop: spacing.lg, paddingVertical: spacing.sm },
   deleteLinkText: { ...type.label, color: colors.dangerInk },
   deleteTitle: { ...type.headline, color: colors.dangerInk, marginBottom: spacing.sm },

@@ -1,15 +1,18 @@
 import type { TextStyle } from 'react-native';
+import { getScheme } from './scheme';
 
 // The one source of design values for MotoCare. Screens and components import
 // from here; never hardcode a hex colour, radius or font size elsewhere.
-// The app is light-only (status bar is dark-content everywhere).
+// Light and dark: the palette is picked once at startup (see scheme.ts), so
+// module-level StyleSheets can use these values directly. Printed pages
+// (receipts, reports) always use printColors.
 //
 // Look: "Alpine Garage & Warm Stone". Flat and quiet: white cards on a warm
 // stone background, hairline borders instead of shadows, deep cypress pine for
 // actions, moss sage for highlights, links and active tabs, obsidian pine for
 // dark surfaces, and a warm copper accent on the instrument-style gauge.
 
-export const colors = {
+const light = {
   // surfaces (warm stone neutrals)
   bg: '#F5F4F0', // warm alabaster stone: screen background
   card: '#FFFFFF', // cards, inputs, panels
@@ -72,18 +75,100 @@ export const colors = {
   infoLine: '#BFDBFE',
 
   backdrop: 'rgba(13,22,18,0.4)', // behind modals
-} as const;
+};
+
+type Palette = { [K in keyof typeof light]: string };
+
+// Dark: deep pine-black stone, slightly lifted cards, the same greens one step
+// brighter so text and icons keep their contrast. Fills that carry white text
+// (primary, accent, success, warning, danger) stay mid-tone.
+const dark: Palette = {
+  bg: '#0E1311',
+  card: '#161C19',
+  soft: '#222A26',
+  line: '#2A332E',
+  muted: '#3B4540',
+
+  ink: '#ECEEEC',
+  sub: '#A3ADA7',
+  hint: '#7A847E',
+  faint: '#3F4843',
+
+  primary: '#2D6A4F',
+  primaryPressed: '#245A42',
+  primaryMuted: '#2D4A3C',
+  primarySoft: '#1B2E24',
+  onPrimary: '#FFFFFF',
+  onPrimaryFill: 'rgba(255,255,255,0.14)',
+  onPrimaryMuted: '#9CA8A1',
+  onPrimaryLine: 'rgba(255,255,255,0.12)',
+  onPrimaryWarn: '#F0A04B',
+  dark: '#18241E', // lifted a little so dark cards still stand out from the background
+  accent: '#40916C',
+  onAccent: '#FFFFFF',
+  accentInk: '#74C69D',
+  accentSoft: '#1B2E24',
+  accentLine: '#2D4A3C',
+  accentTrack: 'rgba(64,145,108,0.22)',
+  gauge: '#52B788',
+  gaugeCopper: '#E8912D',
+  brand: '#2D6A4F',
+  brandPressed: '#40916C',
+  brandSoft: '#1B2E24',
+  brandLine: '#2D4A3C',
+  onBrand: '#FFFFFF',
+  hero: '#0D1612',
+  glass: 'rgba(64, 145, 108, 0.16)',
+  glassLine: '#40916C',
+  selected: '#40916C',
+  onSelected: '#FFFFFF',
+  pressed: '#1F2A25',
+  star: '#F59E0B',
+
+  danger: '#E5484D',
+  dangerInk: '#FF8F8F',
+  dangerSoft: '#2A1617',
+  dangerLine: '#5B2427',
+  success: '#40916C',
+  successInk: '#95D5B2',
+  successSoft: '#16261D',
+  successLine: '#2D4A3C',
+  warning: '#E8912D',
+  warningSoft: '#2A2110',
+  warningLine: '#5C4515',
+  info: '#6EA8FE',
+  infoSoft: '#14203A',
+  infoLine: '#1E3A6B',
+
+  backdrop: 'rgba(0,0,0,0.6)',
+};
+
+export const isDark = getScheme() === 'dark';
+export const colors: Palette = isDark ? dark : light;
+// Receipts and reports print on white paper, whatever the app's look.
+export const printColors: Palette = light;
+// Status bar text over the app's background.
+export const statusBarStyle = isDark ? 'light-content' : 'dark-content';
 
 // Booking status colours (badges, dots). Text uses the colour, fills use it at low opacity,
 // so each shade is dark enough to read as text on white.
-export const statusColors = {
+const lightStatus = {
   Pending: '#B45309',
   'In Progress': '#1D4ED8',
   Delayed: '#DC2626',
   Completed: '#2D6A4F',
   Cancelled: '#64748B',
   'No-show': '#7C3AED',
-} as const;
+};
+const darkStatus: typeof lightStatus = {
+  Pending: '#F0A04B',
+  'In Progress': '#6EA8FE',
+  Delayed: '#FF8F8F',
+  Completed: '#74C69D',
+  Cancelled: '#94A3B8',
+  'No-show': '#B69CFF',
+};
+export const statusColors = isDark ? darkStatus : lightStatus;
 
 // 4-point grid. 12 and 20 recur in the layouts, so they are named steps.
 export const spacing = {
@@ -123,11 +208,17 @@ export const type = {
 
 // boxShadow strings (the legacy shadow*/elevation props are not used).
 // Kept minimal: most surfaces use a hairline border instead.
-export const shadows = {
-  card: '0 1px 2px rgba(24, 24, 27, 0.04)', // resting cards (with a border)
-  raised: '0 4px 12px rgba(24, 24, 27, 0.08)', // floating elements
-  focus: '0 0 0 3px rgba(45, 106, 79, 0.18)', // soft sage ring around a focused input
-} as const;
+export const shadows = isDark
+  ? {
+      card: '0 1px 2px rgba(0, 0, 0, 0.3)',
+      raised: '0 4px 12px rgba(0, 0, 0, 0.45)',
+      focus: '0 0 0 3px rgba(116, 198, 157, 0.25)',
+    }
+  : {
+      card: '0 1px 2px rgba(24, 24, 27, 0.04)', // resting cards (with a border)
+      raised: '0 4px 12px rgba(24, 24, 27, 0.08)', // floating elements
+      focus: '0 0 0 3px rgba(45, 106, 79, 0.18)', // soft sage ring around a focused input
+    };
 
 export const motion = {
   fast: 150,

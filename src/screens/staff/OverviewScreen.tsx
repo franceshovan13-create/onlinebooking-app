@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { busiestSlots, busiestWeekdays, customerStats, discountStats } from '../../lib/analytics';
 import { ACTIVE_STATUSES } from '../../lib/constants';
 import { labelFromKey, peso, toDay } from '../../lib/format';
 import { isPaid } from '../../lib/receipt';
-import { dayKeyFromToday } from '../../lib/schedule';
+import { dayKeyFromToday, slotLabel } from '../../lib/schedule';
 import type { AppCtx, Booking } from '../../lib/types';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -81,6 +82,23 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
   const avgRating = average(rated);
   const comments = rated.filter((r) => r.comment).slice(0, 3); // newest first
 
+  // When customers come, who they are, and what discounts cost
+  const weekdays = busiestWeekdays(bookings, start, todayKey);
+  const slots = busiestSlots(bookings, start, todayKey)
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+  const busiestDay = weekdays.reduce((top, d) => (d.count > top.count ? d : top), weekdays[0]);
+  const customers = customerStats(bookings, start);
+  const discounts = discountStats(bookings, start);
+  const DISCOUNT_ROWS = [
+    { key: 'senior', label: 'Senior citizen' },
+    { key: 'pwd', label: 'PWD' },
+    { key: 'promo', label: 'Promo codes' },
+    { key: 'loyalty', label: 'Loyalty rewards' },
+  ] as const;
+  const maxDiscount = Math.max(...DISCOUNT_ROWS.map((r) => discounts.kinds[r.key].amount), 1);
+
   const mechanics = people
     .filter((m) => m.role === 'mechanic')
     .map((m) => ({
@@ -142,6 +160,53 @@ export function OverviewScreen({ ctx }: { ctx: AppCtx }) {
           <Text style={s.note}>
             Out of {due.length} appointment{due.length === 1 ? '' : 's'} {p.text}, up to today.
           </Text>
+        </Card>
+      </Section>
+
+      <Section title="Customers">
+        <View style={s.grid}>
+          <Stat label="Customers served" value={customers.served} sub={`${customers.fresh} new ${p.key === 'all' ? 'overall' : 'this period'}`} />
+          <Stat label="Repeat customers" value={customers.repeat} sub={`${pct(customers.repeat, customers.served)} came back 2+ times`} />
+        </View>
+        <Text style={[s.note, { marginTop: spacing.sm }]}>Customers with a completed job {p.text}. Walk-in guests are counted by mobile number.</Text>
+      </Section>
+
+      <Section title="Busiest days">
+        <Card>
+          {weekdays.map((d) => (
+            <Bar key={d.label} label={d.label} value={d.count} max={Math.max(busiestDay.count, 1)} display={String(d.count)} />
+          ))}
+          <Text style={s.note}>
+            {busiestDay.count > 0 ? `${busiestDay.label} is the busiest day ${p.text}. ` : ''}Appointments up to today, cancellations not counted.
+          </Text>
+        </Card>
+      </Section>
+
+      <Section title="Busiest times">
+        <Card>
+          {slots.length === 0 && <Text style={s.note}>No appointments {p.text}.</Text>}
+          {slots.map((x) => (
+            <Bar key={x.label} label={slotLabel(x.label)} value={x.count} max={slots[0].count} display={String(x.count)} />
+          ))}
+          {slots.length > 0 && <Text style={s.note}>The most booked times {p.text}. Use this to plan staff or raise the bikes per slot on the Services tab.</Text>}
+        </Card>
+      </Section>
+
+      <Section title="Discounts given">
+        <Card>
+          {discounts.total === 0 ? (
+            <Text style={s.note}>No discounts on jobs completed {p.text}. Set up loyalty rewards and promo codes on the Services tab.</Text>
+          ) : (
+            <>
+              {DISCOUNT_ROWS.map((r) => {
+                const row = discounts.kinds[r.key];
+                return <Bar key={r.key} label={r.label} value={row.amount} max={maxDiscount} display={`${row.count} · ${peso(row.amount)}`} />;
+              })}
+              <Text style={s.note}>
+                {peso(discounts.total)} off {completed.length ? `(${pct(discounts.total, discounts.total + revenue)} of the full price)` : ''} on jobs completed {p.text}.
+              </Text>
+            </>
+          )}
         </Card>
       </Section>
 

@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { labelFromKey, peso } from '../../lib/format';
-import { monthLabel, reportHtml, salesReport, shiftMonth, thisMonth } from '../../lib/report';
+import { bookingsCsv, csvName, monthLabel, reportHtml, salesCsv, salesReport, shiftMonth, thisMonth } from '../../lib/report';
 import type { MonthKey } from '../../lib/report';
-import { shareHtml } from '../../lib/receipt';
+import { shareHtml, shareTextFile } from '../../lib/receipt';
 import type { AppCtx } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
-import { Button } from '../../ui/Button';
+import { Button, ButtonRow } from '../../ui/Button';
 import { Card, Divider } from '../../ui/Card';
 import { IconButton } from '../../ui/IconButton';
 import { InfoRow, ListGroup, ListRow } from '../../ui/List';
@@ -18,7 +18,7 @@ import { colors, radius, spacing, type } from '../../ui/theme';
 // printable PDF version. Mounted only while open.
 export function SalesReportSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void }) {
   const [month, setMonth] = useState<MonthKey>(thisMonth);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'' | 'pdf' | 'sales' | 'bookings'>('');
   const [error, setError] = useState('');
 
   const r = salesReport(ctx.bookings, ctx.items, month);
@@ -26,17 +26,22 @@ export function SalesReportSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () =>
   const atCurrent = month.year === current.year && month.month === current.month;
   const best = r.byDay.reduce<(typeof r.byDay)[number] | null>((top, d) => (!top || d.amount > top.amount ? d : top), null);
 
-  const exportPdf = async () => {
+  const bookingRows = bookingsCsv(ctx.bookings, month);
+
+  const run = async (kind: 'pdf' | 'sales' | 'bookings', make: () => Promise<void>) => {
     if (exporting) return;
-    setExporting(true);
+    setExporting(kind);
     setError('');
     try {
-      await shareHtml(reportHtml(r, ctx.items, ctx.profile.full_name || ctx.profile.email), `Sales report ${monthLabel(month)}`);
+      await make();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create the report.');
+      setError(e instanceof Error ? e.message : 'Could not create the file.');
     }
-    setExporting(false);
+    setExporting('');
   };
+  const exportPdf = () => run('pdf', () => shareHtml(reportHtml(r, ctx.items, ctx.profile.full_name || ctx.profile.email), `Sales report ${monthLabel(month)}`));
+  const exportSales = () => run('sales', () => shareTextFile(salesCsv(r, ctx.items), csvName('sales', month), 'text/csv'));
+  const exportBookings = () => run('bookings', () => shareTextFile(bookingRows.csv, csvName('bookings', month), 'text/csv'));
 
   return (
     <Sheet visible title="Sales report" onClose={onClose}>
@@ -68,8 +73,9 @@ export function SalesReportSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () =>
             <Card>
               <InfoRow label="Booked services" value={peso(r.services)} />
               <InfoRow label="Parts and labour" value={peso(r.extras)} />
+              {r.discounts > 0 && <InfoRow label={`Discounts (${r.discountJobs} job${r.discountJobs === 1 ? '' : 's'})`} value={`−${peso(r.discounts)}`} />}
               {Math.abs(r.adjustments) >= 0.005 && (
-                <InfoRow label={r.adjustments < 0 ? 'Discounts' : 'Adjustments'} value={`${r.adjustments < 0 ? '−' : '+'}${peso(Math.abs(r.adjustments))}`} />
+                <InfoRow label={r.adjustments < 0 ? 'Other discounts' : 'Adjustments'} value={`${r.adjustments < 0 ? '−' : '+'}${peso(Math.abs(r.adjustments))}`} />
               )}
               <Divider />
               <InfoRow label="Total sales" value={peso(r.total)} strong />
@@ -110,8 +116,14 @@ export function SalesReportSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () =>
       )}
 
       {!!error && <Banner type="error" text={error} style={{ marginBottom: spacing.smd }} />}
-      <Button title="Save or share as PDF" icon="document-text-outline" size="md" block loading={exporting} onPress={exportPdf} />
-      <Text style={[s.note, { textAlign: 'center', marginTop: spacing.sm }]}>Completed jobs, counted on the day they were completed.</Text>
+      <Button title="Save or share as PDF" icon="document-text-outline" size="md" block loading={exporting === 'pdf'} disabled={!!exporting && exporting !== 'pdf'} onPress={exportPdf} />
+      <ButtonRow style={{ marginTop: spacing.sm }}>
+        <Button title="Sales CSV" icon="grid-outline" variant="outline" loading={exporting === 'sales'} disabled={r.jobs === 0 || (!!exporting && exporting !== 'sales')} onPress={exportSales} />
+        <Button title={`Bookings CSV (${bookingRows.count})`} icon="grid-outline" variant="outline" loading={exporting === 'bookings'} disabled={bookingRows.count === 0 || (!!exporting && exporting !== 'bookings')} onPress={exportBookings} />
+      </ButtonRow>
+      <Text style={[s.note, { textAlign: 'center', marginTop: spacing.sm }]}>
+        Sales: completed jobs, counted on the day they were completed. Bookings: every appointment in {monthLabel(month)}, any status. CSV files open in Excel or Google Sheets.
+      </Text>
     </Sheet>
   );
 }

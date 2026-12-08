@@ -39,12 +39,49 @@ export type Booking = {
   paid_at: string | null; // set by the database with payment_method
   paid_by: string | null;
   payment_ref: string; // PayMongo payment id when paid online ('' otherwise)
+  // One discount per job (see supabase/migrations/..._discounts.sql)
+  discount_kind: DiscountKind;
+  discount_code: string; // promo code, or the senior citizen / PWD ID number
+  discount_percent: number; // % off the bill
+  discount_amount: number; // fixed pesos off (promo codes)
+  discount_total: number | null; // pesos taken off, set when the job is completed
   created_at: string;
   updated_at: string;
   // For guest walk-ins useAppData fills these two from the walk_in_* columns (odometer 0, no email).
   motorcycles: { model: string; plate: string; odometer: number } | null;
   profiles: { full_name: string; email: string; phone: string; address: string } | null; // the customer
   mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
+};
+
+export type DiscountKind = '' | 'promo' | 'senior' | 'pwd' | 'loyalty';
+
+// A promo code (staff manage these; customers enter one when booking).
+export type PromoCode = {
+  code: string;
+  description: string;
+  percent_off: number | null;
+  amount_off: number | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  max_uses: number | null;
+  once_per_customer: boolean;
+  active: boolean;
+  created_at: string;
+};
+// The terms of a code the customer entered (check_promo()).
+export type PromoTerms = { code: string; description: string; percent_off: number | null; amount_off: number | null };
+
+// A photo on a job (private bucket "job-photos", path <booking id>/<file>).
+export type PhotoKind = 'before' | 'after' | 'issue';
+export type BookingPhoto = {
+  id: string;
+  booking_id: string;
+  item_id: string | null; // the part/labour line it shows, if any
+  path: string;
+  kind: PhotoKind;
+  caption: string;
+  uploaded_by: string | null;
+  created_at: string;
 };
 
 export type PaymentMethod = 'cash' | 'gcash' | 'maya' | 'card' | 'other';
@@ -70,7 +107,12 @@ export type BookingItem = {
 export type Review = { booking_id: string; customer_id: string; rating: number; comment: string; created_at: string };
 
 // Shop-wide settings edited by staff (one row).
-export type ShopSettings = { slot_capacity: number }; // bikes the shop takes per time slot
+export type ShopSettings = {
+  slot_capacity: number; // bikes the shop takes per time slot
+  loyalty_every: number; // every Nth completed visit gets loyalty_percent off (0 = off)
+  loyalty_percent: number;
+  senior_pwd_percent: number; // senior citizen / PWD discount
+};
 
 // kind: '' opens the booking, 'message' its conversation, 'waitlist' the Book screen.
 export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null; kind: '' | 'message' | 'waitlist' };
@@ -113,6 +155,8 @@ export type AppCtx = {
   settings: ShopSettings;
   items: BookingItem[]; // parts and labour on the bookings this user can see
   reviews: Review[]; // ratings on the bookings this user can see
+  photos: BookingPhoto[]; // job photos on the bookings this user can see
+  promos: PromoCode[]; // staff only (empty for others)
   waitlist: WaitlistEntry[]; // this customer's upcoming waitlist entries
   activeBookings: Booking[];
   completedBookings: Booking[];

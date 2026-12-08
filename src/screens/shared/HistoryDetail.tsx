@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { fmtDateTime, formatPhone, isWalkIn, labelFromKey, peso } from '../../lib/format';
 import { confirmAction } from '../../lib/confirm';
 import { payOnline } from '../../lib/functions';
+import { discountLabel } from '../../lib/discount';
 import { t } from '../../lib/i18n';
 import { approvedOf, isPaid, itemLabel, itemsOf, lineTotal, PAYMENT_METHODS, paymentLabel, receiptTotals, shareReceipt } from '../../lib/receipt';
 import { supabase } from '../../lib/supabase';
@@ -17,9 +18,11 @@ import { InfoRow } from '../../ui/List';
 import { Stars, ratingLabel } from '../../ui/Stars';
 import { Badge, StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
-import { colors, radius, spacing, type } from '../../ui/theme';
+import { colors, radius, spacing, statusBarStyle, type } from '../../ui/theme';
 import { AuditTrail } from '../staff/AuditLog';
 import { MessageThread } from './MessageThread';
+import { JobPhotos, PhotoStrip } from '../../ui/JobPhotos';
+import { photosOf } from '../../lib/photos';
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -57,13 +60,16 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
   const activity = loadedActivity && loadedActivity.bookingId === bookingId ? loadedActivity.list : [];
   const completed = b?.status === 'Completed';
   const extras = b ? itemsOf(ctx.items, b.id) : [];
-  const totals = b ? receiptTotals(b, extras) : { subtotal: 0, total: 0, adjustment: 0 };
+  const totals = b ? receiptTotals(b, extras) : { subtotal: 0, discount: 0, discountLabel: '', total: 0, adjustment: 0 };
   const finalPrice = totals.total;
   const paid = b ? isPaid(b) : false;
   const totalLabel = paid ? t('Total paid') : t('Amount due');
   // The conversation opens on top of this page (one modal inside the other).
   const [chatOpen, setChatOpen] = useState(false);
   const review = b ? ctx.reviews.find((r) => r.booking_id === b.id) : undefined;
+  const jobPhotos = b ? photosOf(ctx.photos, b.id) : [];
+  // Staff and the job's mechanic can still add "after" photos to a completed job.
+  const canPhoto = !!b && completed && (ctx.isStaff || (ctx.isMechanic && b.assigned_mechanic_id === ctx.profile.id));
 
   // Kept with the booking it belongs to, so it doesn't show on the next one opened.
   const [failed, setFailed] = useState<{ bookingId: string; text: string } | null>(null);
@@ -84,7 +90,7 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
   return (
     <Modal visible={!!b} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.safe}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={statusBarStyle} />
         <View style={s.frame}>
           <View style={s.topBar}>
             <IconButton icon="arrow-back" onPress={onClose} accessibilityLabel={t('Back')} />
@@ -151,9 +157,10 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
                     {approvedOf(extras).map((i) => (
                       <InfoRow key={i.id} label={itemLabel(i)} value={peso(lineTotal(i))} />
                     ))}
-                    {(approvedOf(extras).length > 0 || totals.adjustment !== 0) && <InfoRow label={t('Subtotal')} value={peso(totals.subtotal)} />}
+                    {(approvedOf(extras).length > 0 || totals.adjustment !== 0 || totals.discount > 0) && <InfoRow label={t('Subtotal')} value={peso(totals.subtotal)} />}
+                    {totals.discount > 0 && <InfoRow label={totals.discountLabel} value={`−${peso(totals.discount)}`} />}
                     {totals.adjustment !== 0 && (
-                      <InfoRow label={totals.adjustment < 0 ? t('Discount') : t('Adjustment')} value={`${totals.adjustment < 0 ? '−' : '+'}${peso(Math.abs(totals.adjustment))}`} />
+                      <InfoRow label={totals.adjustment < 0 ? t('Other discount') : t('Adjustment')} value={`${totals.adjustment < 0 ? '−' : '+'}${peso(Math.abs(totals.adjustment))}`} />
                     )}
                     <InfoRow label={totalLabel} value={peso(totals.total)} strong />
                   </Block>
@@ -164,6 +171,7 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
               ) : (
                 <Block title={t('Price')}>
                   <InfoRow label={t('Estimated')} value={peso(b.price)} />
+                  {!!b.discount_kind && <InfoRow label={t('Discount')} value={discountLabel(b)} />}
                   <InfoRow label={t('Final')} value={t('Not charged')} />
                 </Block>
               )}
@@ -179,6 +187,14 @@ export function HistoryDetail({ booking, ctx, onClose }: { booking: Booking | nu
                 </Block>
               )}
               {completed && !review && !isWorker && <RateService booking={b} ctx={ctx} />}
+
+              {(jobPhotos.length > 0 || canPhoto) && (
+                <Block title={t('Photos')}>
+                  <View style={{ paddingVertical: spacing.sm }}>
+                    {canPhoto ? <JobPhotos booking={b} photos={jobPhotos} items={extras} ctx={ctx} /> : <PhotoStrip photos={jobPhotos} ctx={ctx} />}
+                  </View>
+                </Block>
+              )}
 
               {!!b.mechanic_notes && (
                 <Block title={t("Mechanic's notes")}>

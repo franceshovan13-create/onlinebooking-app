@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "motocare",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#0D1612",
@@ -38,8 +38,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "MotoCare uses your photos so you can choose a profile picture.",
-          "cameraPermission": false,
+          "photosPermission": "MotoCare uses your photos so you can choose a profile picture and attach photos to repair jobs.",
+          "cameraPermission": "MotoCare uses the camera so the shop can photograph your motorcycle and worn parts during a repair.",
           "microphonePermission": false
         }
       ]

@@ -2,15 +2,15 @@
 -- MotoCare database schema (Supabase / Postgres 17)
 --
 -- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-08
--- after migrations 20261206120000 .. 20261208130400 were applied.
+-- after migrations 20261206120000 .. 20261209120100 were applied.
 -- Use it to rebuild the database from scratch in the Supabase SQL Editor.
 -- Day-to-day changes go in supabase/migrations/, not here.
 --
 -- !!! WARNING: running this script DROPS and recreates every MotoCare table.
--- !!! ALL bookings, parts and labour, ratings, messages, waitlist entries,
--- !!! payment sessions, the audit log, motorcycles, notifications, services,
--- !!! closed days, shop settings and profiles are lost. (Profile photos in the
--- !!! avatars Storage bucket are kept.)
+-- !!! ALL bookings, parts and labour, job photo records, promo codes, ratings,
+-- !!! messages, waitlist entries, payment sessions, the audit log, motorcycles, notifications, services,
+-- !!! closed days, shop settings and profiles are lost. (Files in the avatars
+-- !!! and job-photos Storage buckets are kept.)
 -- !!! (auth.users accounts are kept; see section 8 to recreate their profiles.)
 --
 -- Keep in sync with src/lib/constants.ts:
@@ -36,6 +36,8 @@ create extension if not exists pg_cron with schema pg_catalog;
 
 drop trigger if exists on_auth_user_created on auth.users;
 
+drop table if exists public.booking_photos   cascade;
+drop table if exists public.promo_codes      cascade;
 drop table if exists public.audit_log        cascade;
 drop table if exists public.slot_waitlist    cascade;
 drop table if exists public.payment_sessions cascade;
@@ -58,6 +60,14 @@ drop function if exists public.check_booking_slot(date, text, date) cascade;
 drop function if exists public.normalize_ph_mobile(text)          cascade;
 drop function if exists public.prepare_booking()                  cascade;
 drop function if exists public.guard_booking_update()             cascade;
+drop function if exists public.can_read_booking(uuid)            cascade;
+drop function if exists public.can_photo_booking(uuid)           cascade;
+drop function if exists public.photo_booking_id(text)            cascade;
+drop function if exists public.prepare_booking_photo()           cascade;
+drop function if exists public.limit_booking_photos()            cascade;
+drop function if exists public.promo_terms(text, uuid, uuid)     cascade;
+drop function if exists public.check_promo(text)                 cascade;
+drop function if exists public.apply_discount_terms(public.bookings, boolean) cascade;
 drop function if exists public.after_booking_change()             cascade;
 drop function if exists public.guard_motorcycle_update()          cascade;
 drop function if exists public.ping_email_sender()                cascade;
@@ -85,6 +95,9 @@ drop policy if exists "avatars read own"   on storage.objects;
 drop policy if exists "avatars insert own" on storage.objects;
 drop policy if exists "avatars update own" on storage.objects;
 drop policy if exists "avatars delete own" on storage.objects;
+drop policy if exists "job photos read"   on storage.objects;
+drop policy if exists "job photos insert" on storage.objects;
+drop policy if exists "job photos delete" on storage.objects;
 
 
 -- -----------------------------------------------------------------------------
@@ -155,6 +168,12 @@ create table public.bookings (
   paid_at               timestamptz,                                                       -- set by guard_booking_update()
   paid_by               uuid          references public.profiles (id) on delete set null,  -- set by guard_booking_update()
   payment_ref           text          not null default '',                                 -- PayMongo payment id when paid online
+  -- one discount per job (see "Discounts" below); set by prepare_booking() / guard_booking_update()
+  discount_kind         text          not null default '' check (discount_kind in ('', 'promo', 'senior', 'pwd', 'loyalty')),
+  discount_code         text          not null default '' check (char_length(discount_code) <= 40),  -- promo code or senior/PWD ID number
+  discount_percent      numeric(5,2)  not null default 0 check (discount_percent between 0 and 100),
+  discount_amount       numeric(10,2) not null default 0 check (discount_amount >= 0),
+  discount_total        numeric(10,2) check (discount_total >= 0),                         -- pesos off, set on completion
   created_at            timestamptz   not null default now(),
   updated_at            timestamptz   not null default now(),
   -- a registered customer with one of their motorcycles, or a guest with their details typed in
@@ -176,6 +195,8 @@ create index bookings_paid_by_idx    on public.bookings (paid_by);
 create index bookings_unpaid_idx     on public.bookings (service_date) where status = 'Completed' and payment_method = '';
 create index bookings_booked_by_idx  on public.bookings (booked_by);
 create index bookings_reminder_idx   on public.bookings (service_date) where status = 'Pending' and reminded_at is null;
+create index bookings_promo_idx      on public.bookings (discount_code) where discount_kind = 'promo';
+create index bookings_loyalty_idx    on public.bookings (customer_id, updated_at) where status = 'Completed';
 
 -- Active bookings per date + time slot (capacity is enforced by enforce_slot_capacity()).
 create index bookings_active_slot_idx on public.bookings (service_date, time_slot)
@@ -216,6 +237,9 @@ create table public.shop_closures (
 create table public.shop_settings (
   id            boolean     primary key default true check (id),
   slot_capacity integer     not null default 1 check (slot_capacity between 1 and 10),
+  loyalty_every      integer      not null default 0  check (loyalty_every = 0 or loyalty_every between 2 and 20),  -- 0 = off
+  loyalty_percent    numeric(5,2) not null default 10 check (loyalty_percent between 0 and 100),
+  senior_pwd_percent numeric(5,2) not null default 20 check (senior_pwd_percent between 0 and 100),
   updated_at    timestamptz not null default now()
 );
 insert into public.shop_settings default values;
@@ -313,6 +337,48 @@ create table public.audit_log (
 create index audit_log_booking_idx on public.audit_log (booking_id, created_at) where booking_id is not null;
 create index audit_log_created_idx on public.audit_log (created_at desc);
 create index audit_log_actor_idx   on public.audit_log (actor_id);
+
+
+-- Job photos: files in the private job-photos bucket under <booking id>/.
+-- Readable by anyone who can read the booking; added/removed by staff and the
+-- assigned mechanic (max 12 per job). item_id links a photo to a part/labour line.
+create table public.booking_photos (
+  id          uuid primary key default gen_random_uuid(),
+  booking_id  uuid not null references public.bookings (id) on delete cascade,
+  item_id     uuid references public.booking_items (id) on delete set null,
+  path        text not null unique,
+  kind        text not null default 'issue' check (kind in ('before', 'after', 'issue')),
+  caption     text not null default '' check (char_length(caption) <= 120),
+  uploaded_by uuid references public.profiles (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create index booking_photos_booking_idx on public.booking_photos (booking_id, created_at);
+create index booking_photos_item_idx on public.booking_photos (item_id) where item_id is not null;
+create index booking_photos_uploader_idx on public.booking_photos (uploaded_by);
+
+-- Discounts. One per job, stored on bookings.discount_*:
+--   ''/'promo'/'senior'/'pwd'/'loyalty'; discount_code = promo code or the
+--   senior/PWD ID number; discount_percent / discount_amount are a snapshot;
+--   discount_total (pesos off) is set on completion, and a blank final_price
+--   becomes services + approved items - discount_total.
+-- Loyalty: a registered customer's job gets loyalty_percent off when they
+-- already have loyalty_every - 1 completed visits since their last reward
+-- (never stacked with another discount). Promo codes are staff-only; customers
+-- check one with check_promo().
+create table public.promo_codes (
+  code              text primary key check (code ~ '^[A-Z0-9-]{3,20}$'),
+  description       text not null default '' check (char_length(description) <= 80),
+  percent_off       numeric(5,2)  check (percent_off > 0 and percent_off <= 100),
+  amount_off        numeric(10,2) check (amount_off > 0),
+  starts_on         date,
+  ends_on           date,
+  max_uses          integer check (max_uses > 0),
+  once_per_customer boolean not null default true,
+  active            boolean not null default true,
+  created_at        timestamptz not null default now(),
+  check ((percent_off is null) <> (amount_off is null)),
+  check (ends_on is null or starts_on is null or ends_on >= starts_on)
+);
 
 
 -- -----------------------------------------------------------------------------
@@ -421,6 +487,139 @@ begin
     raise exception 'The shop is closed on %',
       to_char(d, 'Mon FMDD') || case when closed_reason <> '' then ' (' || closed_reason || ')' else '' end;
   end if;
+end;
+$$;
+
+
+-- Can the signed-in user read this booking? (customer, assigned mechanic, staff)
+create or replace function public.can_read_booking(target uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.bookings b
+    where b.id = target
+      and (b.customer_id = auth.uid() or b.assigned_mechanic_id = auth.uid() or public.is_staff())
+  );
+$$;
+
+-- Can the signed-in user add/remove photos on this booking? (staff or the assigned
+-- mechanic; never on cancelled / no-show jobs)
+create or replace function public.can_photo_booking(target uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.bookings b
+    where b.id = target
+      and b.status not in ('Cancelled', 'No-show')
+      and (public.is_staff() or b.assigned_mechanic_id = auth.uid())
+  );
+$$;
+
+-- The booking id at the start of a storage path, or null when it is not a uuid.
+create or replace function public.photo_booking_id(path text)
+returns uuid
+language plpgsql
+immutable
+set search_path = public
+as $$
+begin
+  return split_part(path, '/', 1)::uuid;
+exception when others then
+  return null;
+end;
+$$;
+
+-- The terms of a promo code, or an error saying why it can't be used.
+create or replace function public.promo_terms(p_code text, for_customer uuid, exclude uuid default null,
+                                              out percent_off numeric, out amount_off numeric, out description text)
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  p    public.promo_codes%rowtype;
+  used integer;
+begin
+  select * into p from public.promo_codes where code = upper(trim(coalesce(p_code, '')));
+  if not found or not p.active then
+    raise exception 'That promo code is not valid';
+  end if;
+  if p.starts_on is not null and public.shop_today() < p.starts_on then
+    raise exception 'That promo code starts on %', to_char(p.starts_on, 'Mon FMDD');
+  end if;
+  if p.ends_on is not null and public.shop_today() > p.ends_on then
+    raise exception 'That promo code has expired';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('promo:' || p.code));
+  if p.max_uses is not null then
+    select count(*) into used from public.bookings
+     where discount_kind = 'promo' and discount_code = p.code
+       and status not in ('Cancelled', 'No-show') and id is distinct from exclude;
+    if used >= p.max_uses then
+      raise exception 'That promo code has been fully used';
+    end if;
+  end if;
+  if p.once_per_customer and for_customer is not null and exists (
+    select 1 from public.bookings
+     where discount_kind = 'promo' and discount_code = p.code and customer_id = for_customer
+       and status not in ('Cancelled', 'No-show') and id is distinct from exclude
+  ) then
+    raise exception 'You have already used that promo code';
+  end if;
+
+  percent_off := p.percent_off;
+  amount_off  := p.amount_off;
+  description := p.description;
+end;
+$$;
+
+-- Fills discount_percent / discount_amount from discount_kind + discount_code.
+create or replace function public.apply_discount_terms(b public.bookings, by_staff boolean)
+returns public.bookings
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t record;
+begin
+  b.discount_kind    := coalesce(b.discount_kind, '');
+  b.discount_code    := upper(trim(coalesce(b.discount_code, '')));
+  b.discount_percent := 0;
+  b.discount_amount  := 0;
+  b.discount_total   := null;
+  if b.discount_kind = '' and b.discount_code <> '' then
+    b.discount_kind := 'promo';
+  end if;
+
+  if b.discount_kind = '' then
+    b.discount_code := '';
+  elsif b.discount_kind = 'promo' then
+    select * into t from public.promo_terms(b.discount_code, b.customer_id, b.id);
+    b.discount_percent := coalesce(t.percent_off, 0);
+    b.discount_amount  := coalesce(t.amount_off, 0);
+  elsif b.discount_kind in ('senior', 'pwd') then
+    if not by_staff then
+      raise exception 'Senior citizen and PWD discounts are given at the shop when you show your ID';
+    end if;
+    if char_length(b.discount_code) < 4 then
+      raise exception 'Enter the % ID number', case b.discount_kind when 'senior' then 'senior citizen' else 'PWD' end;
+    end if;
+    select coalesce(max(senior_pwd_percent), 20) into b.discount_percent from public.shop_settings;
+  else
+    raise exception 'The loyalty reward is applied automatically when the job is completed';
+  end if;
+  return b;
 end;
 $$;
 
@@ -549,6 +748,8 @@ begin
     case when by_staff then public.shop_today() else public.shop_today() + 1 end
   );
 
+  new := public.apply_discount_terms(new, by_staff);
+
   new.services             := snapshot;
   new.service_id           := ids[1];
   new.service_title        := (select string_agg(e->>'title', ' + ' order by n) from jsonb_array_elements(snapshot) with ordinality as t(e, n));
@@ -641,9 +842,12 @@ declare
   bike_odo    integer;
   rescheduled boolean;
   waiting     integer;
+  subtotal    numeric;
+  every_n     integer;
+  reward_pct  numeric;
+  last_reward timestamptz;
+  visits      integer;
 begin
-  -- SQL editor / service role / cron: no checks. updated_at is a closed job's
-  -- completion time, so it only moves while the job is open or its status changes.
   if uid is null then
     if old.status in ('Completed', 'Cancelled', 'No-show') and new.status = old.status then
       new.updated_at := old.updated_at;
@@ -658,7 +862,8 @@ begin
   if my_role = 'staff' then
     actor   := 'staff';
     allowed := array['status', 'delay_reason', 'cancel_reason', 'mechanic_notes', 'final_price', 'final_odometer',
-                     'assigned_mechanic_id', 'service_date', 'time_slot', 'payment_method'];
+                     'assigned_mechanic_id', 'service_date', 'time_slot', 'payment_method',
+                     'discount_kind', 'discount_code'];
   elsif my_role = 'mechanic' and old.assigned_mechanic_id = uid then
     actor   := 'mechanic';
     allowed := array['status', 'delay_reason', 'mechanic_notes', 'final_price', 'final_odometer'];
@@ -682,8 +887,6 @@ begin
       array_to_string(array(select unnest(changed) except select unnest(allowed)), ', ');
   end if;
 
-  -- Payments (staff only, by the allowed list): recorded on a completed job,
-  -- on their own. updated_at is left alone because it is the completion time.
   if 'payment_method' = any(changed) then
     if changed <> array['payment_method'] then
       raise exception 'Record the payment on its own';
@@ -706,6 +909,13 @@ begin
 
   if old.status in ('Completed', 'Cancelled', 'No-show') then
     raise exception 'This job is already closed';
+  end if;
+
+  if 'discount_kind' = any(changed) or 'discount_code' = any(changed) then
+    if new.status is distinct from old.status then
+      raise exception 'Change the discount or the status, not both at once';
+    end if;
+    new := public.apply_discount_terms(new, true);
   end if;
 
   rescheduled := new.service_date is distinct from old.service_date
@@ -762,7 +972,6 @@ begin
     if new.final_odometer is null then
       raise exception 'Final odometer is required to complete a job';
     end if;
-    -- Guests have no motorcycle row, so there is no reading to compare with.
     select odometer into bike_odo from public.motorcycles where id = new.motorcycle_id;
     if new.final_odometer < bike_odo then
       raise exception 'Final odometer cannot be lower than the current reading (% km)', bike_odo;
@@ -771,9 +980,34 @@ begin
     if waiting > 0 then
       raise exception '% item(s) still waiting for the customer''s approval. Record their answer or remove the items first.', waiting;
     end if;
+
+    subtotal := new.price + coalesce(
+      (select sum(qty * unit_price) from public.booking_items where booking_id = new.id and approval = 'approved'), 0);
+
+    -- Loyalty reward: the Nth completed visit since the last reward.
+    if new.discount_kind = '' and new.customer_id is not null then
+      select coalesce(max(loyalty_every), 0), coalesce(max(loyalty_percent), 0) into every_n, reward_pct from public.shop_settings;
+      if every_n >= 2 and reward_pct > 0 then
+        select max(updated_at) into last_reward from public.bookings
+         where customer_id = new.customer_id and status = 'Completed' and discount_kind = 'loyalty';
+        select count(*) into visits from public.bookings
+         where customer_id = new.customer_id and status = 'Completed' and id <> new.id
+           and (last_reward is null or updated_at > last_reward);
+        if visits >= every_n - 1 then
+          new.discount_kind    := 'loyalty';
+          new.discount_code    := '';
+          new.discount_percent := reward_pct;
+          new.discount_amount  := 0;
+        end if;
+      end if;
+    end if;
+
+    new.discount_total := case
+      when new.discount_kind = '' then 0
+      else least(subtotal, round(subtotal * new.discount_percent / 100, 2) + new.discount_amount)
+    end;
     if new.final_price is null then
-      new.final_price := new.price + coalesce(
-        (select sum(qty * unit_price) from public.booking_items where booking_id = new.id and approval = 'approved'), 0);
+      new.final_price := subtotal - new.discount_total;
     end if;
     if new.final_price < 0 then
       raise exception 'Final price cannot be negative';
@@ -1400,12 +1634,11 @@ begin
   insert into public.audit_log (table_name, row_id, booking_id, actor_id, action, changes)
   values (
     tg_table_name,
-    coalesce(rec ->> 'id', rec ->> 'day', ''),
+    coalesce(rec ->> 'id', rec ->> 'day', rec ->> 'code', ''),
     case tg_table_name
       when 'bookings'      then (rec ->> 'id')::uuid
       when 'booking_items' then (rec ->> 'booking_id')::uuid
     end,
-    -- the actor may be a user whose profile no longer exists
     (select id from public.profiles where id = auth.uid()),
     lower(tg_op),
     diff
@@ -1440,6 +1673,56 @@ create trigger profiles_role_audit
   for each row
   when (old.role is distinct from new.role)
   execute function public.audit_row('full_name', 'email', 'phone', 'address', 'created_at', 'avatar_path');
+
+
+create or replace function public.prepare_booking_photo()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if public.photo_booking_id(new.path) is distinct from new.booking_id then
+    raise exception 'The photo must be stored under its booking';
+  end if;
+  if new.item_id is not null
+     and not exists (select 1 from public.booking_items where id = new.item_id and booking_id = new.booking_id) then
+    raise exception 'That item is not on this job';
+  end if;
+  new.caption     := trim(coalesce(new.caption, ''));
+  new.uploaded_by := auth.uid();
+  new.created_at  := now();
+  return new;
+end;
+$$;
+
+create trigger booking_photos_prepare
+  before insert on public.booking_photos
+  for each row execute function public.prepare_booking_photo();
+
+-- Keep at most 12 photos per job.
+create or replace function public.limit_booking_photos()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('photos:' || new.booking_id::text));
+  if (select count(*) from public.booking_photos where booking_id = new.booking_id) >= 12 then
+    raise exception 'A job can have up to 12 photos. Remove one first.';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger booking_photos_limit
+  before insert on public.booking_photos
+  for each row execute function public.limit_booking_photos();
+
+create trigger promo_codes_audit
+  after insert or update or delete on public.promo_codes
+  for each row execute function public.audit_row();
 
 
 -- -----------------------------------------------------------------------------
@@ -1655,12 +1938,32 @@ begin
          walk_in_bike  = left(m.model, 60),
          walk_in_plate = left(m.plate, 15),
          notes         = '',
+         discount_code = case when b.discount_kind in ('senior', 'pwd') then '' else b.discount_code end,
          customer_id   = null,
          motorcycle_id = null
     from public.motorcycles m
    where m.id = b.motorcycle_id and b.customer_id = target;
 
   delete from public.booking_messages where sender_id = target;
+end;
+$$;
+
+
+-- Booking screen: check a promo code before booking (the booking checks again).
+create or replace function public.check_promo(p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t record;
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  select * into t from public.promo_terms(p_code, auth.uid(), null);
+  return jsonb_build_object('code', upper(trim(p_code)), 'percent_off', t.percent_off, 'amount_off', t.amount_off, 'description', t.description);
 end;
 $$;
 
@@ -1744,6 +2047,24 @@ grant  all on public.slot_waitlist to service_role;
 revoke all on public.audit_log from anon, authenticated;
 grant  select on public.audit_log to authenticated;
 grant  all on public.audit_log to service_role;
+
+
+-- Job photos and discounts
+revoke execute on function public.prepare_booking_photo()            from public, anon, authenticated;
+revoke execute on function public.limit_booking_photos()             from public, anon, authenticated;
+revoke execute on function public.promo_terms(text, uuid, uuid)      from public, anon, authenticated;
+revoke execute on function public.apply_discount_terms(public.bookings, boolean) from public, anon, authenticated;
+revoke execute on function public.can_read_booking(uuid), public.can_photo_booking(uuid) from public, anon;
+grant  execute on function public.can_read_booking(uuid), public.can_photo_booking(uuid) to authenticated;  -- used by storage policies
+revoke execute on function public.check_promo(text)                  from public, anon;
+grant  execute on function public.check_promo(text)                  to authenticated;
+
+revoke all on public.booking_photos from anon;
+grant  select, insert, delete on public.booking_photos to authenticated;
+grant  all on public.booking_photos to service_role;
+revoke all on public.promo_codes from anon;
+grant  select, insert, update, delete on public.promo_codes to authenticated;
+grant  all on public.promo_codes to service_role;
 
 
 -- -----------------------------------------------------------------------------
@@ -2020,11 +2341,57 @@ create policy "avatars delete own" on storage.objects
 
 
 
+-- Job photos
+alter table public.booking_photos enable row level security;
+
+create policy "photos read" on public.booking_photos
+  for select to authenticated
+  using ((select public.can_read_booking(booking_id)));
+
+create policy "photos insert" on public.booking_photos
+  for insert to authenticated
+  with check ((select public.can_photo_booking(booking_id)));
+
+create policy "photos delete" on public.booking_photos
+  for delete to authenticated
+  using ((select public.can_photo_booking(booking_id)));
+
+-- Promo codes: staff only
+alter table public.promo_codes enable row level security;
+
+create policy "promos staff read" on public.promo_codes
+  for select to authenticated using ((select public.is_staff()));
+create policy "promos staff insert" on public.promo_codes
+  for insert to authenticated with check ((select public.is_staff()));
+create policy "promos staff update" on public.promo_codes
+  for update to authenticated using ((select public.is_staff())) with check ((select public.is_staff()));
+create policy "promos staff delete" on public.promo_codes
+  for delete to authenticated using ((select public.is_staff()));
+
+-- Storage: job photos in the private job-photos bucket, <booking id>/<file>
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('job-photos', 'job-photos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+create policy "job photos read" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'job-photos' and (select public.can_read_booking(public.photo_booking_id(name))));
+
+create policy "job photos insert" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'job-photos' and (select public.can_photo_booking(public.photo_booking_id(name))));
+
+create policy "job photos delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'job-photos' and (select public.can_photo_booking(public.photo_booking_id(name))));
+
+
+
 -- -----------------------------------------------------------------------------
 -- 7. Realtime (useAppData.ts subscribes to these tables) and scheduled jobs
 -- -----------------------------------------------------------------------------
 alter publication supabase_realtime add table public.bookings, public.notifications, public.booking_items, public.booking_reviews,
-  public.booking_messages;
+  public.booking_messages, public.booking_photos;
 
 -- Day-before reminders: 08:00 UTC = 4:00 PM in Manila. Scheduling under the
 -- same name replaces the job.

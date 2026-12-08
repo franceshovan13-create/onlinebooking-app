@@ -20,6 +20,8 @@ const str = (v: unknown) => (v === null || v === undefined || v === '' ? '' : St
 const money = (v: unknown) => (v === null || v === undefined ? '-' : peso(Number(v)));
 const pay = (v: unknown) => paymentLabel((str(v) || '') as Booking['payment_method']);
 
+const DISCOUNT_NAMES: Record<string, string> = { promo: 'promo code', senior: 'senior citizen', pwd: 'PWD', loyalty: 'loyalty reward' };
+
 // Plain-language lines for one entry.
 export function describe(e: AuditEntry, nameOf: (id: string | null) => string): string[] {
   const c = e.changes;
@@ -51,6 +53,12 @@ export function describe(e: AuditEntry, nameOf: (id: string | null) => string): 
       const to = str(ch('assigned_mechanic_id')[1]);
       lines.push(to ? `Mechanic: ${nameOf(to)}` : 'Mechanic unassigned');
     }
+    if (has('discount_kind')) {
+      const to = str(ch('discount_kind')[1]);
+      const pct = has('discount_percent') ? ` ${str(ch('discount_percent')[1])}%` : '';
+      lines.push(to ? `Discount: ${DISCOUNT_NAMES[to] ?? to}${to === 'promo' && has('discount_code') ? ` ${str(ch('discount_code')[1])}` : ''}${pct}` : 'Discount removed');
+    }
+    if (has('discount_total') && Number(ch('discount_total')[1]) > 0) lines.push(`Discount taken off: ${money(ch('discount_total')[1])}`);
     if (has('mechanic_notes')) lines.push('Mechanic notes updated');
     if (has('customer_id') && !ch('customer_id')[1]) lines.push('Customer deleted their account; their details were removed');
     return lines.length ? lines : ['Booking details updated'];
@@ -78,7 +86,20 @@ export function describe(e: AuditEntry, nameOf: (id: string | null) => string): 
     return lines.length ? lines : ['Service updated'];
   }
 
-  if (e.table_name === 'shop_settings' && has('slot_capacity')) return [`Bikes per time slot: ${str(ch('slot_capacity')[0])} → ${str(ch('slot_capacity')[1])}`];
+  if (e.table_name === 'shop_settings') {
+    const lines: string[] = [];
+    if (has('slot_capacity')) lines.push(`Bikes per time slot: ${str(ch('slot_capacity')[0])} → ${str(ch('slot_capacity')[1])}`);
+    if (has('loyalty_every')) lines.push(Number(ch('loyalty_every')[1]) ? `Loyalty reward: every ${str(ch('loyalty_every')[1])}th visit` : 'Loyalty reward turned off');
+    if (has('loyalty_percent')) lines.push(`Loyalty reward: ${str(ch('loyalty_percent')[0])}% → ${str(ch('loyalty_percent')[1])}%`);
+    if (has('senior_pwd_percent')) lines.push(`Senior citizen / PWD discount: ${str(ch('senior_pwd_percent')[0])}% → ${str(ch('senior_pwd_percent')[1])}%`);
+    if (lines.length) return lines;
+  }
+  if (e.table_name === 'promo_codes') {
+    if (e.action === 'insert') return [`Promo code created: ${str(c.code)} (${c.percent_off ? `${str(c.percent_off)}%` : money(c.amount_off)} off)`];
+    if (e.action === 'delete') return [`Promo code deleted: ${str(c.code)}`];
+    if (has('active')) return [ch('active')[1] ? 'Promo code resumed' : 'Promo code paused'];
+    return ['Promo code updated'];
+  }
   if (e.table_name === 'shop_closures') {
     return [e.action === 'insert' ? `Closed day added: ${labelFromKey(str(c.day))}${str(c.reason) ? ` (${str(c.reason)})` : ''}` : `Closed day removed: ${labelFromKey(str(c.day))}`];
   }
@@ -160,7 +181,7 @@ const matches = (e: AuditEntry, f: Filter) => {
     case 'payments':
       return e.table_name === 'bookings' && 'payment_method' in c;
     case 'prices':
-      return e.table_name === 'booking_items' || (e.table_name === 'bookings' && 'final_price' in c) || (e.table_name === 'services' && ('price' in c || e.action !== 'update'));
+      return e.table_name === 'booking_items' || e.table_name === 'promo_codes' || (e.table_name === 'bookings' && ('final_price' in c || 'discount_kind' in c)) || (e.table_name === 'services' && ('price' in c || e.action !== 'update'));
     case 'cancellations': {
       const to = e.table_name === 'bookings' && 'status' in c ? (c.status as Change)[1] : null;
       return to === 'Cancelled' || to === 'No-show';

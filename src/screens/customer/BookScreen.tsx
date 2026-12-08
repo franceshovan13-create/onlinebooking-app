@@ -10,7 +10,9 @@ import { labelFromKey, peso } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { closedDays, dayKeyFromToday, fullDays, slotLabel } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
-import type { AppCtx, Service } from '../../lib/types';
+import { discountOn, loyaltyProgress, termsText } from '../../lib/discount';
+import type { AppCtx, PromoTerms, Service } from '../../lib/types';
+import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { CalendarPicker } from '../../ui/CalendarPicker';
 import { Card } from '../../ui/Card';
@@ -55,7 +57,7 @@ function Option({ selected, onPress, multi, children }: { selected: boolean; onP
 
 // Customer: Book a repair. One step at a time with a progress bar on top.
 export function BookScreen({ ctx }: { ctx: AppCtx }) {
-  const { bikes, services, takenSlots, closures, waitlist, bookServiceId, say, sync, go } = ctx;
+  const { bikes, services, takenSlots, closures, waitlist, bookServiceId, bookings, settings, profile, say, sync, go } = ctx;
 
   // earliest = tomorrow, latest = MAX_ADVANCE_DAYS from today
   const minKey = dayKeyFromToday(1);
@@ -67,6 +69,10 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   const [selDate, setSelDate] = useState<string | null>(null);
   const [selTime, setSelTime] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
+  const [promoInput, setPromoInput] = useState('');
+  const [promo, setPromo] = useState<PromoTerms | null>(null);
+  const [promoError, setPromoError] = useState('');
+  const [checkingPromo, setCheckingPromo] = useState(false);
   const [working, setWorking] = useState(false);
   const [step, setStep] = useState(0);
   // which way the last step change went: content drifts in from the right going forward, from the left going back
@@ -85,6 +91,21 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   const bookableServices = services.filter((s) => s.active);
   const selectedBike = bikes.find((b) => b.id === selBike);
   const total = selServices.reduce((sum, s) => sum + Number(s.price), 0);
+  const promoOff = promo ? discountOn({ discount_kind: 'promo', discount_percent: promo.percent_off ?? 0, discount_amount: promo.amount_off ?? 0 }, total) : 0;
+  const loyalty = loyaltyProgress(profile.id, bookings, settings);
+
+  const applyPromo = async () => {
+    const code = promoInput.trim().toUpperCase();
+    if (!code || checkingPromo) return;
+    setCheckingPromo(true);
+    setPromoError('');
+    const { data, error } = await supabase.rpc('check_promo', { p_code: code });
+    setCheckingPromo(false);
+    if (error) return setPromoError(error.message);
+    const terms = data as PromoTerms;
+    setPromo({ ...terms, percent_off: terms.percent_off === null ? null : Number(terms.percent_off), amount_off: terms.amount_off === null ? null : Number(terms.amount_off) });
+    setPromoInput('');
+  };
   const isPicked = (s: Service) => selServices.some((x) => x.id === s.id);
   const toggleService = (s: Service) =>
     setSelServices((prev) => (prev.some((x) => x.id === s.id) ? prev.filter((x) => x.id !== s.id) : prev.length >= MAX_SERVICES ? prev : [...prev, s]));
@@ -131,9 +152,16 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       service_date: selDate,
       time_slot: selTime,
       notes: notes.trim(),
+      discount_code: promo?.code ?? '',
     });
     setWorking(false);
 
+    if (error && /promo code/i.test(error.message)) {
+      // The code stopped working since it was checked (used up, expired).
+      setPromo(null);
+      setPromoError(error.message);
+      return;
+    }
     if (error) {
       say('error', error.code === '23505' ? t('Sorry, that time was just taken. Please choose another, or tap it to join the waitlist.') : error.message);
       setSelTime(null);
@@ -259,10 +287,46 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
             <InfoRow label={t('Date')} value={selDate ? labelFromKey(selDate) : '-'} />
             <InfoRow label={t('Time')} value={selTime ? slotLabel(selTime) : '-'} />
             {!!notes.trim() && <InfoRow label={t('Notes')} value={notes.trim()} />}
+            {promo && <InfoRow label={t('Promo {code} ({rate})', { code: promo.code, rate: termsText(promo) })} value={`−${peso(promoOff)}`} />}
             <View style={w.totalRow}>
               <Text style={w.totalLabel}>{t('Estimated total')}</Text>
-              <Text style={w.total}>{selServices.length ? peso(total) : '-'}</Text>
+              <Text style={w.total}>{selServices.length ? peso(total - promoOff) : '-'}</Text>
             </View>
+
+            <View style={w.promo}>
+              {promo ? (
+                <View style={w.promoApplied}>
+                  <Ionicons name="pricetag" size={16} color={colors.accentInk} />
+                  <Text style={w.promoText}>
+                    {promo.code} · {termsText(promo)}
+                    {promo.description ? ` · ${promo.description}` : ''}
+                  </Text>
+                  <Pressable onPress={() => setPromo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Remove promo code')}>
+                    <Text style={w.promoRemove}>{t('Remove')}</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={w.promoRow}>
+                  <TextField
+                    placeholder={t('Promo code')}
+                    accessibilityLabel={t('Promo code')}
+                    value={promoInput}
+                    onChangeText={(v) => setPromoInput(v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20))}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    icon="pricetag-outline"
+                    style={{ flex: 1, marginBottom: 0 }}
+                    onSubmitEditing={applyPromo}
+                  />
+                  <Button title={t('Apply')} variant="outline" size="md" loading={checkingPromo} disabled={!promoInput.trim()} onPress={applyPromo} />
+                </View>
+              )}
+              {!!promoError && <Banner type="error" text={promoError} style={{ marginTop: spacing.sm }} />}
+            </View>
+            {loyalty?.nextIsReward && !promo && (
+              <Banner type="ok" title={t('Loyalty reward')} text={t('This visit gets {n}% off as a thank-you for coming back.', { n: loyalty.percent })} style={{ marginTop: spacing.smd }} />
+            )}
+            <Text style={w.discountNote}>{t('Senior citizen or PWD? Show your ID at the shop for {n}% off. One discount per job.', { n: settings.senior_pwd_percent })}</Text>
           </Card>
         );
       default:
@@ -355,6 +419,12 @@ const w = StyleSheet.create({
   availTextNone: { color: colors.sub },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm, paddingTop: spacing.smd, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   totalLabel: type.bodyStrong,
+  promo: { marginTop: spacing.md },
+  promoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  promoApplied: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.smd, borderRadius: radius.md, backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentLine },
+  promoText: { ...type.label, flex: 1 },
+  promoRemove: { ...type.label, color: colors.dangerInk },
+  discountNote: { ...type.caption, marginTop: spacing.smd },
   total: type.title,
   bottom: {
     flexDirection: 'row',
