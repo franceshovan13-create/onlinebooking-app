@@ -36,6 +36,13 @@
       "expo-status-bar",
       "expo-web-browser",
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#1B4332"
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "MotoCare uses your photos so you can choose a profile picture and attach photos to repair jobs.",
@@ -47,6 +54,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "53b80eb4-c9b4-497e-8119-4bcc287d2a70"
+      }
+    },
+    "owner": "vancode13"
   }
 }

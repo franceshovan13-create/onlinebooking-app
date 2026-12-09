@@ -10,6 +10,7 @@
     "@supabase/supabase-js": "^2.118.0",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.22",
     "expo-device": "~58.0.5",
     "expo-file-system": "~58.0.16",
     "expo-font": "~58.0.12",
@@ -17,6 +18,7 @@
     "expo-image": "~58.0.19",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
+    "expo-notifications": "~58.1.11",
     "expo-print": "~58.0.9",
     "expo-router": "~58.0.34",
     "expo-sharing": "~58.0.24",
@@ -45,6 +47,7 @@
   },
   "scripts": {
     "start": "expo start",
+    "go": "expo start --go",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",

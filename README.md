@@ -9,7 +9,9 @@ Built with Expo (React Native + Expo Router) and Supabase.
 2. `npm install`
 3. Copy `.env.example` to `.env` and fill in the Supabase URL and anon key
    (ask your teammate, do not commit `.env`).
-4. `npx expo start -c`
+4. `npm run go`, then scan the QR code with Expo Go (`npm run go -- -c`
+   clears the cache; do that after editing `.env`). Plain `npx expo start`
+   waits for a development build instead of Expo Go.
 
 ## Where things are
 

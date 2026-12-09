@@ -49,8 +49,8 @@ export type Booking = {
   updated_at: string;
   // For guest walk-ins useAppData fills these two from the walk_in_* columns (odometer 0, no email).
   motorcycles: { model: string; plate: string; odometer: number } | null;
-  profiles: { full_name: string; email: string; phone: string; address: string } | null; // the customer
-  mechanic: { full_name: string } | null; // null when unassigned or not visible to this user
+  profiles: { full_name: string; email: string; phone: string; address: string; avatar_path?: string } | null; // the customer
+  mechanic: { full_name: string; avatar_path?: string } | null; // null when unassigned or not visible to this user
 };
 
 export type DiscountKind = '' | 'promo' | 'senior' | 'pwd' | 'loyalty';
@@ -118,7 +118,18 @@ export type ShopSettings = {
 export type Notice = { id: string; user_id: string; booking_id: string | null; subject: string; created_at: string; read_at: string | null; kind: '' | 'message' | 'waitlist' };
 
 // One message in a booking's conversation (customer, front desk, assigned mechanic).
-export type Message = { id: string; booking_id: string; sender_id: string | null; body: string; created_at: string };
+// image_path: optional photo in the private chat-photos bucket. delivered_at /
+// read_at: when the other side (customer vs shop) received / read it.
+export type Message = {
+  id: string;
+  booking_id: string;
+  sender_id: string | null;
+  body: string;
+  image_path: string | null;
+  created_at: string;
+  delivered_at: string | null;
+  read_at: string | null;
+};
 
 // A customer waiting for a full time slot to open.
 export type WaitlistEntry = { id: string; customer_id: string; service_date: string; time_slot: string; created_at: string };

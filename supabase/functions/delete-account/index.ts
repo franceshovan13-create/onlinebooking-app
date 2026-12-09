@@ -27,8 +27,14 @@ Deno.serve(async (req) => {
   if (authError || !auth.user) return reply({ error: 'Please log in again.' }, 401);
   const uid = auth.user.id;
 
+  // Photos the person sent in chats; delete_account_data() deletes their messages.
+  const { data: sent } = await admin.from('booking_messages').select('image_path').eq('sender_id', uid).not('image_path', 'is', null);
+
   const { error } = await admin.rpc('delete_account_data', { target: uid });
   if (error) return reply({ error: error.message }, 400);
+
+  const chatPhotos = (sent ?? []).map((m) => m.image_path as string);
+  if (chatPhotos.length) await admin.storage.from('chat-photos').remove(chatPhotos);
 
   // Profile photos (the bucket may hold an old photo or two as well).
   const { data: files } = await admin.storage.from('avatars').list(uid, { limit: 100 });

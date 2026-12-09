@@ -1,16 +1,20 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { labelFromKey, peso, toDay } from '../../lib/format';
 import { isPaid } from '../../lib/receipt';
 import type { AppCtx, Booking } from '../../lib/types';
+import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { EmptyState } from '../../ui/EmptyState';
 import { ListGroup, ListRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { Section } from '../../ui/Section';
+import { Sheet } from '../../ui/Sheet';
 import { Stars } from '../../ui/Stars';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
-import { colors, spacing, type } from '../../ui/theme';
+import { colors, radius, spacing, type } from '../../ui/theme';
 import { HistoryDetail } from './HistoryDetail';
 import { t } from '../../lib/i18n';
 
@@ -58,6 +62,8 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
   const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [range, setRange] = useState<Range>('any');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilters = (range !== 'any' ? 1 : 0) + (isStaff && unpaidOnly ? 1 : 0);
   const unpaid = closedBookings.filter((b) => b.status === 'Completed' && !isPaid(b));
 
   const q = query.trim().toLowerCase();
@@ -91,12 +97,73 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
         accessibilityLabel={t('Search history')}
       />
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipScroll} contentContainerStyle={s.chips}>
-        {isStaff && <Chip label={t('Unpaid')} count={unpaid.length} selected={unpaidOnly} onPress={() => setUnpaidOnly((v) => !v)} />}
-        {RANGES.map((x) => (
-          <Chip key={x.key} label={t(x.label)} selected={range === x.key} onPress={() => setRange(x.key)} />
-        ))}
-      </ScrollView>
+      {/* Filter stays pinned on the left; the pills scroll beside it. */}
+      <View style={s.filterBar}>
+        <Pressable
+          onPress={() => setFiltersOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={activeFilters ? `${t('Filter')}, ${activeFilters}` : t('Filter')}
+          style={({ pressed }) => [s.filterBtn, pressed && { opacity: 0.75 }]}
+        >
+          <Ionicons name="options-outline" size={16} color={colors.primary} />
+          <Text style={s.filterText}>{t('Filter')}</Text>
+          {activeFilters > 0 && (
+            <View style={s.filterCount}>
+              <Text style={s.filterCountText}>{activeFilters}</Text>
+            </View>
+          )}
+        </Pressable>
+        <View style={s.filterDivider} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipScroll} contentContainerStyle={s.chips}>
+          {isStaff && <Chip label={t('Unpaid')} count={unpaid.length} selected={unpaidOnly} onPress={() => setUnpaidOnly((v) => !v)} />}
+          {RANGES.map((x) => (
+            <Chip key={x.key} label={t(x.label)} selected={range === x.key} onPress={() => setRange(x.key)} />
+          ))}
+        </ScrollView>
+      </View>
+
+      <Sheet visible={filtersOpen} title={t('Filter')} onClose={() => setFiltersOpen(false)}>
+        <Section title={t('Date')}>
+          <ListGroup>
+            {RANGES.map((x) => (
+              <ListRow
+                key={x.key}
+                title={t(x.label)}
+                onPress={() => setRange(x.key)}
+                chevron={false}
+                right={range === x.key ? <Ionicons name="checkmark" size={18} color={colors.accentInk} /> : undefined}
+                accessibilityLabel={`${t(x.label)}${range === x.key ? `, ${t('selected')}` : ''}`}
+              />
+            ))}
+          </ListGroup>
+        </Section>
+        {isStaff && (
+          <Section title={t('Payment')}>
+            <ListGroup>
+              <ListRow
+                title={t('Unpaid only')}
+                value={String(unpaid.length)}
+                onPress={() => setUnpaidOnly((v) => !v)}
+                chevron={false}
+                right={unpaidOnly ? <Ionicons name="checkmark" size={18} color={colors.accentInk} /> : undefined}
+              />
+            </ListGroup>
+          </Section>
+        )}
+        <View style={s.sheetActions}>
+          {activeFilters > 0 && (
+            <Button
+              title={t('Clear filters')}
+              variant="outline"
+              onPress={() => {
+                setRange('any');
+                setUnpaidOnly(false);
+              }}
+            />
+          )}
+          <Button title={t('Show results')} onPress={() => setFiltersOpen(false)} />
+        </View>
+      </Sheet>
 
       {filtering && list.length > 0 && (
         <Text style={s.summary}>
@@ -160,11 +227,18 @@ export function HistoryScreen({ ctx }: { ctx: AppCtx }) {
 const s = StyleSheet.create({
   right: { alignItems: 'flex-end' },
   price: type.bodyStrong,
-  chipScroll: { marginHorizontal: -spacing.mdl, marginBottom: spacing.md, flexGrow: 0 },
-  chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.mdl },
+  filterBar: { flexDirection: 'row', alignItems: 'center', marginRight: -spacing.mdl, marginBottom: spacing.md },
+  filterBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: 34, paddingHorizontal: spacing.smd + 2, borderRadius: radius.full, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
+  filterText: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  filterCount: { minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  filterCountText: { fontSize: 11, fontWeight: '700', color: colors.onPrimary },
+  filterDivider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: colors.line, marginLeft: spacing.sm },
+  chipScroll: { flex: 1, flexGrow: 1 },
+  chips: { flexDirection: 'row', gap: spacing.sm, paddingLeft: spacing.sm, paddingRight: spacing.mdl },
   summary: { ...type.caption, color: colors.sub, marginBottom: spacing.sm },
   done: { ...type.caption, color: colors.successInk, marginTop: spacing.xs / 2 },
   unpaid: { ...type.caption, color: colors.warning, fontWeight: '600', marginTop: spacing.xs / 2 },
   rate: { ...type.caption, color: colors.accentInk, fontWeight: '600', marginTop: spacing.xs / 2 },
   stars: { marginTop: spacing.xs },
+  sheetActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.sm },
 });

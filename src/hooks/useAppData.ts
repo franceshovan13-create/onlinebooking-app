@@ -32,7 +32,7 @@ const LIVE_DEBOUNCE_MS = 400;
 
 // bookings link to profiles twice (customer + mechanic), so name the foreign key.
 const BOOKING_SELECT =
-  '*, motorcycles(model, plate, odometer), profiles:profiles!bookings_customer_id_fkey(full_name, email, phone, address), mechanic:profiles!bookings_assigned_mechanic_id_fkey(full_name)';
+  '*, motorcycles(model, plate, odometer), profiles:profiles!bookings_customer_id_fkey(full_name, email, phone, address, avatar_path), mechanic:profiles!bookings_assigned_mechanic_id_fkey(full_name, avatar_path)';
 
 // Shapes each booking the same way for every screen:
 // - guest walk-ins have no profile or motorcycle row, so those come from the
@@ -84,6 +84,10 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
       ? supabase.from('promo_codes').select('*').order('created_at', { ascending: false })
       : Promise.resolve({ data: [] as PromoCode[], error: null }),
   ]);
+  // Messages waiting for this user now count as delivered (the sender sees ✓✓).
+  if ((n.data as Notice[] | null)?.some((x) => x.kind === 'message' && !x.read_at)) {
+    supabase.rpc('mark_messages_delivered').then(() => undefined);
+  }
   const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error || w.error || ph.error || pr.error;
   return {
     allBookings: (b.data as unknown as Booking[] | null)?.map(normalize) ?? null,
