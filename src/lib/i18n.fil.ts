@@ -461,4 +461,17 @@ export const fil: Record<string, string> = {
   'System follows your phone’s light or dark setting.': 'Sinusundan ng "Sundan ang phone" ang light o dark setting ng phone mo.',
   Close: 'Isara',
   Apply: 'Gamitin',
+
+  // Chat: photos and read receipts
+  'Add a photo': 'Magdagdag ng litrato',
+  'Take photo': 'Kumuha ng litrato',
+  'Choose from library': 'Pumili sa gallery',
+  'Photo to send': 'Litratong ipapadala',
+  'Photo ready to send': 'Handa nang ipadala ang litrato',
+  'Add a message if you like, then tap send.': 'Puwede kang magdagdag ng mensahe, saka i-tap ang send.',
+  'Add a message (optional)': 'Magdagdag ng mensahe (opsyonal)',
+  Photo: 'Litrato',
+  Sent: 'Naipadala',
+  Delivered: 'Natanggap',
+  Seen: 'Nakita na',
 };
