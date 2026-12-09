@@ -297,6 +297,11 @@ export const fil: Record<string, string> = {
   'Last month': 'Nakaraang buwan',
   'Last 3 months': 'Nakaraang 3 buwan',
   'This year': 'Ngayong taon',
+  Filter: 'Salain',
+  'Unpaid only': 'Hindi pa bayad lang',
+  'Clear filters': 'Alisin ang mga filter',
+  'Show results': 'Ipakita ang resulta',
+  selected: 'napili',
 
   // Service details
   'Service details': 'Detalye ng service',
