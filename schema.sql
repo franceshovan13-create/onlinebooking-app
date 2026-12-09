@@ -2,15 +2,15 @@
 -- MotoCare database schema (Supabase / Postgres 17)
 --
 -- Full snapshot of the live "MotoCare" project, regenerated on 2026-12-10
--- after migrations 20261206120000 .. 20261210120000 were applied.
+-- after migrations 20261206120000 .. 20261211120100 were applied.
 -- Use it to rebuild the database from scratch in the Supabase SQL Editor.
 -- Day-to-day changes go in supabase/migrations/, not here.
 --
 -- !!! WARNING: running this script DROPS and recreates every MotoCare table.
 -- !!! ALL bookings, parts and labour, job photo records, promo codes, ratings,
 -- !!! messages, waitlist entries, payment sessions, the audit log, motorcycles, notifications, push tokens, services,
--- !!! closed days, shop settings and profiles are lost. (Files in the avatars
--- !!! and job-photos Storage buckets are kept.)
+-- !!! closed days, shop settings and profiles are lost. (Files in the avatars,
+-- !!! job-photos and chat-photos Storage buckets are kept.)
 -- !!! (auth.users accounts are kept; see section 8 to recreate their profiles.)
 --
 -- Keep in sync with src/lib/constants.ts:
@@ -92,6 +92,11 @@ drop function if exists public.mark_notifications_read()          cascade;
 drop function if exists public.set_user_role(uuid, text)          cascade;
 drop function if exists public.prepare_message()                  cascade;
 drop function if exists public.after_message()                    cascade;
+drop function if exists public.message_is_for(public.bookings, uuid, uuid) cascade;
+drop function if exists public.can_message_booking(uuid)          cascade;
+drop function if exists public.mark_messages_delivered()          cascade;
+drop function if exists public.mark_messages_read(uuid)           cascade;
+drop function if exists public.message_people(uuid)              cascade;
 drop function if exists public.audit_row()                        cascade;
 drop function if exists public.record_online_payment(text, text, text, numeric) cascade;
 drop function if exists public.update_my_avatar(text)             cascade;
@@ -105,6 +110,9 @@ drop policy if exists "avatars delete own" on storage.objects;
 drop policy if exists "job photos read"   on storage.objects;
 drop policy if exists "job photos insert" on storage.objects;
 drop policy if exists "job photos delete" on storage.objects;
+drop policy if exists "chat photos read"   on storage.objects;
+drop policy if exists "chat photos insert" on storage.objects;
+drop policy if exists "chat photos delete" on storage.objects;
 
 
 -- -----------------------------------------------------------------------------
@@ -308,16 +316,27 @@ create index booking_reviews_customer_idx on public.booking_reviews (customer_id
 
 -- Conversation on a booking between the customer, the front desk and the
 -- assigned mechanic (prepare_message() / after_message()).
+-- image_path: optional photo in the private chat-photos bucket under
+-- <booking id>/. delivered_at / read_at: when the other side's app fetched /
+-- opened it (mark_messages_delivered() / mark_messages_read(); the two sides
+-- are the customer and the shop, see message_is_for()). Clients never update
+-- or delete messages.
 create table public.booking_messages (
-  id          uuid        primary key default gen_random_uuid(),
-  booking_id  uuid        not null references public.bookings (id) on delete cascade,
-  sender_id   uuid        default auth.uid() references public.profiles (id) on delete set null,  -- set by prepare_message()
-  body        text        not null check (char_length(body) between 1 and 1000),
-  created_at  timestamptz not null default now()
+  id           uuid        primary key default gen_random_uuid(),
+  booking_id   uuid        not null references public.bookings (id) on delete cascade,
+  sender_id    uuid        default auth.uid() references public.profiles (id) on delete set null,  -- set by prepare_message()
+  body         text        not null,
+  created_at   timestamptz not null default now(),
+  image_path   text        unique,
+  delivered_at timestamptz,
+  read_at      timestamptz,
+  constraint booking_messages_body_check
+    check (char_length(body) <= 1000 and (char_length(body) >= 1 or image_path is not null))  -- text, a photo or both
 );
 
 create index booking_messages_booking_idx on public.booking_messages (booking_id, created_at);
 create index booking_messages_sender_idx  on public.booking_messages (sender_id);
+create index booking_messages_undelivered_idx on public.booking_messages (booking_id) where delivered_at is null;
 
 -- PayMongo checkout sessions (written by the create-payment and
 -- paymongo-webhook Edge Functions with the service role).
@@ -564,6 +583,40 @@ begin
 exception when others then
   return null;
 end;
+$$;
+
+-- Is a message from `sender` on booking `b` addressed to `reader`'s side?
+-- Two sides: the customer and the shop (front desk + assigned mechanic); on a
+-- guest walk-in (no customer account) anyone else on the booking counts.
+create or replace function public.message_is_for(b public.bookings, sender uuid, reader uuid)
+returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select sender is distinct from reader
+     and case
+           when reader = b.customer_id then sender is distinct from b.customer_id
+           when b.customer_id is null  then true
+           else sender = b.customer_id
+         end;
+$$;
+
+-- May the signed-in user post on this booking (reads it, conversation open)?
+-- Used by the chat-photos storage policy.
+create or replace function public.can_message_booking(target uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.can_read_booking(target)
+     and exists (
+       select 1 from public.bookings b
+       where b.id = target
+         and not (b.status in ('Completed', 'Cancelled', 'No-show') and b.updated_at < now() - interval '30 days')
+     );
 $$;
 
 -- The terms of a promo code, or an error saying why it can't be used.
@@ -1555,7 +1608,8 @@ create trigger booking_reviews_after
 
 
 -- BEFORE / AFTER INSERT on booking_messages: the sender is the signed-in
--- user, the conversation closes 30 days after the job is closed, and the
+-- user, the conversation closes 30 days after the job is closed, a photo must
+-- be one the sender uploaded to the booking's chat-photos folder, and the
 -- others on the booking are notified (kind 'message').
 create or replace function public.prepare_message()
 returns trigger
@@ -1575,10 +1629,20 @@ begin
   if b.status in ('Completed', 'Cancelled', 'No-show') and b.updated_at < now() - interval '30 days' then
     raise exception 'This conversation is closed. Book again or visit the shop.';
   end if;
-  new.sender_id  := auth.uid();
-  new.body       := trim(new.body);
-  new.created_at := now();
-  if char_length(new.body) = 0 then
+  new.sender_id    := auth.uid();
+  new.body         := trim(coalesce(new.body, ''));
+  new.created_at   := now();
+  new.delivered_at := null;
+  new.read_at      := null;
+  if new.image_path is not null then
+    -- Must be a photo this user uploaded to this booking's folder.
+    if public.photo_booking_id(new.image_path) is distinct from new.booking_id
+       or not exists (select 1 from storage.objects o
+                      where o.bucket_id = 'chat-photos' and o.name = new.image_path and o.owner_id = auth.uid()::text) then
+      raise exception 'Upload the photo again';
+    end if;
+  end if;
+  if char_length(new.body) = 0 and new.image_path is null then
     raise exception 'Type a message';
   end if;
   return new;
@@ -1598,9 +1662,16 @@ as $$
 declare
   b         public.bookings%rowtype;
   sender    public.profiles%rowtype;
-  preview   text := case when char_length(new.body) > 80 then left(new.body, 77) || '...' else new.body end;
+  preview   text := case
+                      when char_length(new.body) = 0 then 'Sent a photo'
+                      when char_length(new.body) > 80 then left(new.body, 77) || '...'
+                      else new.body
+                    end;
   subject   text;
 begin
+  if new.image_path is not null and char_length(new.body) > 0 then
+    preview := 'Photo: ' || preview;
+  end if;
   select * into b from public.bookings where id = new.booking_id;
   select * into sender from public.profiles where id = new.sender_id;
   subject := case when sender.role = 'customer' then coalesce(nullif(sender.full_name, ''), 'The customer') else 'C-19 Motor Shop' end
@@ -1893,6 +1964,74 @@ set search_path = public
 as $$
   update public.notifications set read_at = now()
    where id = target and user_id = (select auth.uid()) and read_at is null;
+$$;
+
+-- Chat receipts. Every message addressed to the signed-in user's side that has
+-- not been delivered yet, on any booking they can read (useAppData.ts, after a
+-- fetch with an unread message notice).
+create or replace function public.mark_messages_delivered()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then return; end if;
+  update public.booking_messages m
+     set delivered_at = now()
+    from public.bookings b
+   where b.id = m.booking_id
+     and m.delivered_at is null
+     and (b.customer_id = uid or b.assigned_mechanic_id = uid or public.is_staff())
+     and public.message_is_for(b, m.sender_id, uid);
+end;
+$$;
+
+-- The signed-in user has the booking's conversation open (MessageThread):
+-- everything addressed to their side is read (and delivered), and their
+-- message notices for it too.
+create or replace function public.mark_messages_read(target uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  b   public.bookings%rowtype;
+begin
+  if uid is null or not public.can_read_booking(target) then return; end if;
+  select * into b from public.bookings where id = target;
+
+  update public.booking_messages m
+     set read_at = now(), delivered_at = coalesce(m.delivered_at, now())
+   where m.booking_id = target
+     and m.read_at is null
+     and public.message_is_for(b, m.sender_id, uid);
+
+  update public.notifications
+     set read_at = now()
+   where user_id = uid and booking_id = target and kind = 'message' and read_at is null;
+end;
+$$;
+
+-- Names and profile photos for a booking's chat: its customer, its assigned
+-- mechanic and everyone who has written on it. No contact details. Needed
+-- because customers cannot read staff profiles.
+create or replace function public.message_people(target uuid)
+returns table (id uuid, full_name text, avatar_path text, role text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id, p.full_name, p.avatar_path, p.role
+  from public.profiles p
+  where public.can_read_booking(target)
+    and (p.id in (select b.customer_id from public.bookings b where b.id = target)
+         or p.id in (select b.assigned_mechanic_id from public.bookings b where b.id = target)
+         or p.id in (select m.sender_id from public.booking_messages m where m.booking_id = target));
 $$;
 
 -- Saves this phone's Expo push token for the signed-in user (moving it from
@@ -2199,6 +2338,17 @@ revoke execute on function public.can_read_booking(uuid), public.can_photo_booki
 grant  execute on function public.can_read_booking(uuid), public.can_photo_booking(uuid) to authenticated;  -- used by storage policies
 revoke execute on function public.check_promo(text)                  from public, anon;
 grant  execute on function public.check_promo(text)                  to authenticated;
+
+-- Chat receipts, photos and avatars
+revoke execute on function public.message_is_for(public.bookings, uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.can_message_booking(uuid)        from public, anon;
+grant  execute on function public.can_message_booking(uuid)        to authenticated;  -- used by storage policies
+revoke execute on function public.mark_messages_delivered()        from public, anon;
+grant  execute on function public.mark_messages_delivered()        to authenticated;
+revoke execute on function public.mark_messages_read(uuid)         from public, anon;
+grant  execute on function public.mark_messages_read(uuid)         to authenticated;
+revoke execute on function public.message_people(uuid)             from public, anon;
+grant  execute on function public.message_people(uuid)             to authenticated;
 
 revoke all on public.booking_photos from anon;
 grant  select, insert, delete on public.booking_photos to authenticated;
@@ -2532,6 +2682,31 @@ create policy "job photos insert" on storage.objects
 create policy "job photos delete" on storage.objects
   for delete to authenticated
   using (bucket_id = 'job-photos' and (select public.can_photo_booking(public.photo_booking_id(name))));
+
+-- Storage: chat photos in the private chat-photos bucket, <booking id>/<file>.
+-- Anyone who can read the booking reads them and may post while the
+-- conversation is open.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('chat-photos', 'chat-photos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+create policy "chat photos read" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'chat-photos' and (select public.can_read_booking(public.photo_booking_id(name))));
+
+create policy "chat photos insert" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'chat-photos' and (select public.can_message_booking(public.photo_booking_id(name))));
+
+-- Only to clean up an upload whose message failed: once a message uses the
+-- photo it stays, like the message itself.
+create policy "chat photos delete" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'chat-photos'
+    and owner_id = (select auth.uid())::text
+    and not exists (select 1 from public.booking_messages m where m.image_path = name)
+  );
 
 
 
