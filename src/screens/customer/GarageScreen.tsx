@@ -1,22 +1,25 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { confirmAction } from '../../lib/confirm';
 import { SERVICE_INTERVAL_KM } from '../../lib/constants';
 import { digitsOnly } from '../../lib/format';
+import { dropIssuePhotosOf, issuesOf } from '../../lib/issues';
 import { dropBikePhoto, pickPhoto, uploadBikePhoto } from '../../lib/photos';
 import { supabase } from '../../lib/supabase';
 import type { AppCtx, Motorcycle } from '../../lib/types';
 import { BikeCard, BikePhoto } from '../../ui/BikeCard';
+import { BikeIssues } from '../../ui/BikeIssues';
 import { Button, ButtonRow } from '../../ui/Button';
 import { Card } from '../../ui/Card';
-import { riseIn } from '../../ui/motion';
+import { riseIn, stepBack, stepForward } from '../../ui/motion';
 import { usePhotoSource } from '../../ui/PhotoSource';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { Section } from '../../ui/Section';
 import { TextField } from '../../ui/TextField';
-import { spacing, type } from '../../ui/theme';
+import { colors, radius, spacing, type } from '../../ui/theme';
 import { t } from '../../lib/i18n';
 
 // A photo change waiting for Save: a newly picked photo, or the old one removed.
@@ -25,9 +28,10 @@ const NO_CHANGE: PhotoDraft = { asset: null, removed: false };
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-// Customer tab: Garage (register motorcycles, with an optional photo each)
+// Customer tab: Garage. The list of motorcycles (plus "Add a motorcycle");
+// tapping one opens its details: the card, Edit, and current issues & notes.
 export function GarageScreen({ ctx }: { ctx: AppCtx }) {
-  const { bikes, bookings, profile, say, sync } = ctx;
+  const { bikes, bookings, issues, profile, say, sync } = ctx;
   const photoSource = usePhotoSource();
 
   const [bikeModel, setBikeModel] = useState('');
@@ -36,6 +40,16 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
   const [newPhoto, setNewPhoto] = useState<PhotoDraft>(NO_CHANGE);
   const [working, setWorking] = useState(false);
   const [editing, setEditing] = useState<{ id: string; model: string; plate: string; photo: PhotoDraft } | null>(null);
+  // The motorcycle whose details are open (null = the list).
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [cameBack, setCameBack] = useState(false); // the list slides back in after closing details
+  const openBike = openId ? bikes.find((b) => b.id === openId) : undefined;
+  const openDetails = (id: string | null) => {
+    setEditing(null);
+    setOpenId(id);
+    setCameBack(id === null);
+    ctx.scrollTop();
+  };
 
   const hasBookings = (bikeId: string) => bookings.some((b) => b.motorcycle_id === bikeId);
   const startEdit = (bike: Motorcycle) => setEditing({ id: bike.id, model: bike.model, plate: bike.plate, photo: NO_CHANGE });
@@ -95,7 +109,9 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
     if (error) return say('error', error.message);
     if (!count) return say('error', t('This motorcycle has bookings, so it is kept for your service history.'));
     await dropBikePhoto(bike.photo_path);
+    await dropIssuePhotosOf(issuesOf(issues, bike.id), profile.id);
     setEditing(null);
+    setOpenId(null);
     say('ok', t('Motorcycle removed.'));
     await sync();
   };
@@ -131,17 +147,26 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
     setWorking(false);
   };
 
-  return (
-    <View>
-      <ScreenHeader title={t('My garage')} subtitle={t('Register your motorcycles to book services for them.')} />
+  if (openBike) {
+    const isEditing = editing?.id === openBike.id;
+    return (
+      <Animated.View key={`bike-${openBike.id}`} entering={stepForward}>
+        <Pressable onPress={() => openDetails(null)} style={g.back} accessibilityRole="button" accessibilityLabel={t('Back to my garage')} hitSlop={6}>
+          {({ pressed }) => (
+            <>
+              <Ionicons name="chevron-back" size={18} color={colors.accentInk} />
+              <Text style={[g.backText, pressed && { opacity: 0.6 }]}>{t('My garage')}</Text>
+            </>
+          )}
+        </Pressable>
+        <ScreenHeader title={openBike.model} subtitle={t('Motorcycle details')} />
 
-      {bikes.map((bike) =>
-        editing?.id === bike.id ? (
-          <Animated.View key={bike.id} entering={riseIn}>
+        {isEditing ? (
+          <Animated.View entering={riseIn}>
             <Card style={{ marginBottom: spacing.md }}>
               <Text style={g.cardTitle}>{t('Edit motorcycle')}</Text>
               <PhotoField
-                path={editing.photo.removed ? '' : bike.photo_path}
+                path={editing.photo.removed ? '' : openBike.photo_path}
                 draft={editing.photo}
                 disabled={working}
                 onPress={(hasPhoto) => choosePhoto(hasPhoto, (photo) => setEditing((e) => e && { ...e, photo }))}
@@ -152,15 +177,42 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
               <ButtonRow style={{ marginTop: 0 }}>
                 <Button title={t('Save')} loading={working} onPress={saveEdit} />
                 <Button title={t('Cancel')} variant="outline" disabled={working} onPress={() => setEditing(null)} />
-                {!hasBookings(bike.id) && <Button title={t('Remove')} variant="dangerOutline" icon="trash-outline" disabled={working} onPress={() => removeBike(bike)} />}
+                {!hasBookings(openBike.id) && <Button title={t('Remove')} variant="dangerOutline" icon="trash-outline" disabled={working} onPress={() => removeBike(openBike)} />}
               </ButtonRow>
             </Card>
           </Animated.View>
         ) : (
-          <BikeCard key={bike.id} bike={bike} onPress={working ? undefined : () => startEdit(bike)} />
-        )
-      )}
-      {bikes.length > 0 && !editing && <Text style={g.tapHint}>{t('Tap a motorcycle to edit it or change its photo.')}</Text>}
+          <BikeCard bike={openBike}>
+            <ButtonRow style={{ marginTop: spacing.smd }}>
+              <Button title={t('Edit details')} icon="create-outline" variant="outline" disabled={working} onPress={() => startEdit(openBike)} />
+            </ButtonRow>
+          </BikeCard>
+        )}
+
+        <BikeIssues bike={openBike} ctx={ctx} />
+        {photoSource.sheet}
+      </Animated.View>
+    );
+  }
+
+  return (
+    <Animated.View key="garage-list" entering={cameBack ? stepBack : undefined}>
+      <ScreenHeader title={t('My garage')} subtitle={t('Register your motorcycles to book services for them.')} />
+
+      {bikes.map((bike) => {
+        const open = issuesOf(issues, bike.id).filter((i) => i.status === 'open').length;
+        return (
+          <BikeCard key={bike.id} bike={bike} onPress={working ? undefined : () => openDetails(bike.id)} pressLabel={t('Open {bike}', { bike: `${bike.model} (${bike.plate})` })}>
+            <View style={[g.issuePill, open === 0 && g.issuePillOk]}>
+              <Ionicons name={open ? 'alert-circle-outline' : 'checkmark-circle-outline'} size={15} color={open ? colors.warning : colors.successInk} />
+              <Text style={[g.issuePillText, { color: open ? colors.warning : colors.successInk }]}>
+                {open === 0 ? t('No open issues') : open === 1 ? t('1 issue needs attention') : t('{n} issues need attention', { n: open })}
+              </Text>
+            </View>
+          </BikeCard>
+        );
+      })}
+      {bikes.length > 0 && <Text style={g.tapHint}>{t('Tap a motorcycle to see its issues, edit it or change its photo.')}</Text>}
 
       <Section title={t('Add a motorcycle')} style={{ marginTop: spacing.sm }}>
         <Card>
@@ -179,7 +231,7 @@ export function GarageScreen({ ctx }: { ctx: AppCtx }) {
       </Section>
 
       {photoSource.sheet}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -212,4 +264,9 @@ const g = StyleSheet.create({
   photoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md },
   photo: { width: 112, aspectRatio: 4 / 3 },
   photoLabel: { ...type.label },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: spacing.xs, marginBottom: spacing.xs },
+  backText: { ...type.label, color: colors.accentInk },
+  issuePill: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', marginTop: spacing.smd, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.full, backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warningLine },
+  issuePillOk: { backgroundColor: colors.successSoft, borderColor: colors.successLine },
+  issuePillText: { ...type.caption, fontWeight: '600' },
 });

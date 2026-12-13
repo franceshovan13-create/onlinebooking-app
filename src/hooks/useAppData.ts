@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { toDay } from '../lib/format';
-import type { Booking, BookingItem, BookingPhoto, Closure, Motorcycle, Notice, Profile, PromoCode, Review, Service, ShopSettings, TakenSlot, WaitlistEntry } from '../lib/types';
+import { demoIssues, isMissingTable, leaveDemo } from '../lib/issues';
+import type { BikeIssue, Booking, BookingItem, BookingPhoto, Closure, Motorcycle, Notice, Profile, PromoCode, Review, Service, ShopSettings, TakenSlot, WaitlistEntry } from '../lib/types';
 
 type Lists = {
   allBookings: Booking[];
@@ -16,6 +17,8 @@ type Lists = {
   photos: BookingPhoto[];
   promos: PromoCode[];
   waitlist: WaitlistEntry[];
+  issues: BikeIssue[];
+  issuesDemo: boolean;
   settings: ShopSettings;
 };
 type AppData = Lists & { loaded: boolean; loadError: string };
@@ -25,7 +28,7 @@ type FetchResult = { [K in keyof Lists]: Lists[K] | null } & { error: string };
 const DEFAULT_SETTINGS: ShopSettings = { slot_capacity: 1, loyalty_every: 0, loyalty_percent: 10, senior_pwd_percent: 20 };
 const SETTINGS_SELECT = 'slot_capacity, loyalty_every, loyalty_percent, senior_pwd_percent';
 
-const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], photos: [], promos: [], waitlist: [], settings: DEFAULT_SETTINGS, loaded: false, loadError: '' };
+const EMPTY: AppData = { allBookings: [], allBikes: [], notices: [], services: [], takenSlots: [], closures: [], people: [], items: [], reviews: [], photos: [], promos: [], waitlist: [], issues: [], issuesDemo: false, settings: DEFAULT_SETTINGS, loaded: false, loadError: '' };
 
 // How long to wait after a live change before re-fetching (changes in that window are batched).
 const LIVE_DEBOUNCE_MS = 400;
@@ -61,7 +64,7 @@ const normalize = (b: Booking): Booking => {
 // what each user is allowed to see.
 async function fetchAll(me: Profile): Promise<FetchResult> {
   const today = toDay(new Date()).key;
-  const [b, m, n, s, t, c, p, i, r, g, w, ph, pr] = await Promise.all([
+  const [b, m, n, s, t, c, p, i, r, g, w, ph, pr, is] = await Promise.all([
     supabase.from('bookings').select(BOOKING_SELECT).order('created_at', { ascending: false }),
     supabase.from('motorcycles').select('*').order('created_at', { ascending: false }),
     // Staff may read every notification (for booking activity), but the bell only shows their own.
@@ -83,12 +86,17 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     me.role === 'staff'
       ? supabase.from('promo_codes').select('*').order('created_at', { ascending: false })
       : Promise.resolve({ data: [] as PromoCode[], error: null }),
+    supabase.from('bike_issues').select('*').order('created_at', { ascending: false }),
   ]);
   // Messages waiting for this user now count as delivered (the sender sees ✓✓).
   if ((n.data as Notice[] | null)?.some((x) => x.kind === 'message' && !x.read_at)) {
     supabase.rpc('mark_messages_delivered').then(() => undefined);
   }
-  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error || w.error || ph.error || pr.error;
+  // Until the bike_issues migration is applied, show sample issues instead of an error.
+  const issuesDemo = isMissingTable(is.error);
+  if (!issuesDemo) leaveDemo();
+  const issueError = issuesDemo ? null : is.error;
+  const firstError = b.error || m.error || n.error || s.error || t.error || c.error || p.error || i.error || r.error || g.error || w.error || ph.error || pr.error || issueError;
   return {
     allBookings: (b.data as unknown as Booking[] | null)?.map(normalize) ?? null,
     allBikes: (m.data as Motorcycle[] | null) ?? null,
@@ -102,6 +110,8 @@ async function fetchAll(me: Profile): Promise<FetchResult> {
     reviews: (r.data as Review[] | null) ?? null,
     waitlist: (w.data as WaitlistEntry[] | null) ?? null,
     photos: (ph.data as BookingPhoto[] | null) ?? null,
+    issues: issuesDemo ? (m.data ? demoIssues(m.data as Motorcycle[]) : null) : ((is.data as BikeIssue[] | null) ?? null),
+    issuesDemo,
     promos:
       (pr.data as PromoCode[] | null)?.map((x) => ({
         ...x,
@@ -135,6 +145,8 @@ const merge = (prev: AppData, r: FetchResult): AppData => ({
   waitlist: r.waitlist ?? prev.waitlist,
   photos: r.photos ?? prev.photos,
   promos: r.promos ?? prev.promos,
+  issues: r.issues ?? prev.issues,
+  issuesDemo: r.issuesDemo ?? prev.issuesDemo,
   settings: r.settings ?? prev.settings,
   loaded: true,
   loadError: r.error,

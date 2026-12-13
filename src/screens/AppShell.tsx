@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../hooks/useAppData';
@@ -8,7 +9,7 @@ import { t } from '../lib/i18n';
 import { listenForPushTaps, registerPush, setBadge } from '../lib/push';
 import type { PushData } from '../lib/push';
 import { supabase } from '../lib/supabase';
-import type { AppCtx, Flash, Notice, Profile, Screen } from '../lib/types';
+import type { AppCtx, BookFor, Flash, GoOptions, Notice, Profile, Screen } from '../lib/types';
 import { AppHeader } from '../ui/AppHeader';
 import { Banner } from '../ui/Banner';
 import { fadeScreen } from '../ui/motion';
@@ -45,20 +46,24 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
   const [freshIds, setFreshIds] = useState<string[]>([]);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [bookServiceId, setBookServiceId] = useState<string | null>(null);
+  // Motorcycle and issues picked in the Garage ("Book service for this").
+  const [bookFor, setBookFor] = useState<BookFor | null>(null);
   // Booking to open when a screen mounts (from a notification). navKey remounts
   // the screen each time, so the same booking can be opened again.
   const [focusBookingId, setFocusBookingId] = useState<string | null>(null);
   const [navKey, setNavKey] = useState(0);
   // Booking whose conversation is open.
   const [threadId, setThreadId] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
-  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, photos, promos, waitlist, settings, loaded, loadError, sync } = useAppData(profile);
+  const { allBookings, allBikes, notices, services, takenSlots, closures, people, items, reviews, photos, promos, waitlist, issues, issuesDemo, settings, loaded, loadError, sync } = useAppData(profile);
   const banner: Flash | null = flash ?? (loadError ? { type: 'error', text: loadError } : null);
 
   const say = useCallback((type: 'error' | 'ok', text: string) => setFlash({ type, text }), []);
-  const go = (s: Screen, opts?: { serviceId?: string; bookingId?: string }) => {
+  const go = (s: Screen, opts?: GoOptions) => {
     setFlash(null);
     setBookServiceId(opts?.serviceId ?? null);
+    setBookFor(opts?.bookFor ?? null);
     setFocusBookingId(opts?.bookingId ?? null);
     if (opts?.bookingId) setNavKey((k) => k + 1);
     setScreen(s);
@@ -107,6 +112,8 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     photos,
     promos,
     waitlist,
+    issues,
+    issuesDemo,
     activeBookings: bookings.filter((b) => ACTIVE_STATUSES.includes(b.status)),
     completedBookings: bookings.filter((b) => b.status === 'Completed'),
     closedBookings: bookings.filter((b) => CLOSED_STATUSES.includes(b.status)),
@@ -115,7 +122,9 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
     go,
     openNotices: openBell,
     openThread: setThreadId,
+    scrollTop: () => scrollRef.current?.scrollTo({ y: 0, animated: false }),
     bookServiceId,
+    bookFor,
     focusBookingId,
   };
 
@@ -220,7 +229,7 @@ export function AppShell({ profile, onProfileUpdated }: { profile: Profile; onPr
             <BookScreen ctx={ctx} />
           </Animated.View>
         ) : (
-          <ScrollView style={shell.scroll} contentContainerStyle={shell.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scrollRef} style={shell.scroll} contentContainerStyle={shell.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {!loaded ? (
               <ActivityIndicator color={colors.hint} style={{ marginTop: spacing.xxl }} />
             ) : (

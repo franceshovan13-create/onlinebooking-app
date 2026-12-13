@@ -73,6 +73,7 @@ const light = {
   info: '#1D4ED8',
   infoSoft: '#EFF6FF',
   infoLine: '#BFDBFE',
+  teal: '#0F766E', // muted teal: "Scheduled" motorcycle issues
 
   backdrop: 'rgba(13,22,18,0.4)', // behind modals
 };
@@ -139,6 +140,7 @@ const dark: Palette = {
   info: '#6EA8FE',
   infoSoft: '#14203A',
   infoLine: '#1E3A6B',
+  teal: '#5EC4B6',
 
   backdrop: 'rgba(0,0,0,0.6)',
 };

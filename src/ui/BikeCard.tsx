@@ -37,7 +37,7 @@ export function BikePhoto({ path, localUri, style }: { path?: string; localUri?:
 // Motorcycle summary: photo (or icon), model, plate, the two readings and
 // service progress. Pass children to add actions at the bottom of the card,
 // and onPress to make the whole card open something (e.g. the editor).
-export function BikeCard({ bike, children, onPress }: { bike: Motorcycle; children?: ReactNode; onPress?: () => void }) {
+export function BikeCard({ bike, children, onPress, pressLabel }: { bike: Motorcycle; children?: ReactNode; onPress?: () => void; pressLabel?: string }) {
   const reminder = serviceReminder(bike);
   const card = (
     <Card style={{ marginBottom: spacing.md }}>
@@ -66,7 +66,7 @@ export function BikeCard({ bike, children, onPress }: { bike: Motorcycle; childr
   );
   if (!onPress) return card;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t('Edit {bike}', { bike: `${bike.model} (${bike.plate})` })} style={({ pressed }) => pressed && { opacity: 0.85 }}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={pressLabel ?? t('Edit {bike}', { bike: `${bike.model} (${bike.plate})` })} style={({ pressed }) => pressed && { opacity: 0.85 }}>
       {card}
     </Pressable>
   );
