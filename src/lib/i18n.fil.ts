@@ -449,6 +449,26 @@ export const fil: Record<string, string> = {
   After: 'Pagkatapos',
   'Open photo': 'Buksan ang litrato',
   'Allow camera access in Settings to take photos.': 'Payagan ang camera sa Settings para makakuha ng litrato.',
+  'Camera access is off': 'Naka-off ang camera access',
+  'Open Settings': 'Buksan ang Settings',
+  'Choose from gallery': 'Pumili sa gallery',
+  'Add photo': 'Magdagdag ng litrato',
+  'Change photo': 'Palitan ang litrato',
+  'Photo (optional)': 'Litrato (opsyonal)',
+
+  // Garage photos
+  'Motorcycle photo': 'Litrato ng motor',
+  'Edit {bike}': 'I-edit ang {bike}',
+  'Tap a motorcycle to edit it or change its photo.': 'I-tap ang motor para i-edit ito o palitan ang litrato.',
+
+  // Edit profile
+  'Edit profile': 'I-edit ang profile',
+  'Profile photo': 'Profile photo',
+  'Profile updated.': 'Na-update ang profile.',
+  'Save changes': 'I-save ang mga pagbabago',
+  'Enter your mobile number and address so the shop can reach you.': 'Ilagay ang mobile number at address mo para makontak ka ng shop.',
+  'Your email is how you log in, so it can’t be changed here. Ask the shop if you need a different one.':
+    'Ang email mo ang ginagamit mo sa pag-login, kaya hindi ito mapapalitan dito. Magtanong sa shop kung kailangan mo ng iba.',
 
   // Appearance
   Appearance: 'Itsura',

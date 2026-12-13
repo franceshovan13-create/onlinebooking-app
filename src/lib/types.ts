@@ -3,7 +3,7 @@ export type Role = 'customer' | 'staff' | 'mechanic';
 export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'overview' | 'jobs' | 'services' | 'customers';
 
 export type Profile = { id: string; email: string; full_name: string; role: Role; phone: string; address: string; avatar_path: string }; // avatar_path: '' or a file in the avatars bucket
-export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number };
+export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number; photo_path: string }; // photo_path: '' or a file in the bike-photos bucket
 export type Service = { id: string; title: string; price: number; active: boolean };
 export type Day = { key: string; month: string; num: number; weekday: string };
 

@@ -40,6 +40,10 @@ Deno.serve(async (req) => {
   const { data: files } = await admin.storage.from('avatars').list(uid, { limit: 100 });
   if (files?.length) await admin.storage.from('avatars').remove(files.map((f) => `${uid}/${f.name}`));
 
+  // Motorcycle photos (their rows go with the profile).
+  const { data: bikeFiles } = await admin.storage.from('bike-photos').list(uid, { limit: 100 });
+  if (bikeFiles?.length) await admin.storage.from('bike-photos').remove(bikeFiles.map((f) => `${uid}/${f.name}`));
+
   const { error: deleteError } = await admin.auth.admin.deleteUser(uid);
   if (deleteError) return reply({ error: deleteError.message }, 500);
   return reply({ deleted: true });

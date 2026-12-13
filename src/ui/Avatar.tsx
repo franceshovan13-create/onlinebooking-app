@@ -4,9 +4,10 @@ import { avatarUrl } from '../lib/avatar';
 import { initialsOf } from '../lib/format';
 import { colors, radius } from './theme';
 
-// Round profile photo, or initials when there is no photo.
-export function Avatar({ name, path, size = 40 }: { name: string; path?: string; size?: number }) {
-  const uri = avatarUrl(path);
+// Round profile photo, or initials when there is no photo. localUri shows a
+// just-picked photo before it is uploaded.
+export function Avatar({ name, path, localUri, size = 40 }: { name: string; path?: string; localUri?: string; size?: number }) {
+  const uri = localUri || avatarUrl(path);
   return (
     <View style={[s.circle, { width: size, height: size }]}>
       {uri ? (

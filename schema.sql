@@ -72,6 +72,7 @@ drop function if exists public.check_promo(text)                 cascade;
 drop function if exists public.apply_discount_terms(public.bookings, boolean) cascade;
 drop function if exists public.after_booking_change()             cascade;
 drop function if exists public.guard_motorcycle_update()          cascade;
+drop function if exists public.check_motorcycle_photo()           cascade;
 drop function if exists public.ping_email_sender()                cascade;
 drop function if exists public.claim_pending_emails(integer)      cascade;
 drop function if exists public.ping_push_sender()                 cascade;
@@ -113,6 +114,9 @@ drop policy if exists "job photos delete" on storage.objects;
 drop policy if exists "chat photos read"   on storage.objects;
 drop policy if exists "chat photos insert" on storage.objects;
 drop policy if exists "chat photos delete" on storage.objects;
+drop policy if exists "bike photos read"   on storage.objects;
+drop policy if exists "bike photos insert" on storage.objects;
+drop policy if exists "bike photos delete" on storage.objects;
 
 
 -- -----------------------------------------------------------------------------
@@ -149,7 +153,8 @@ create table public.motorcycles (
   plate            text        not null unique check (char_length(plate) between 3 and 15),
   odometer         integer     not null check (odometer >= 0),
   next_service_km  integer     not null,
-  created_at       timestamptz not null default now()
+  created_at       timestamptz not null default now(),
+  photo_path       text        not null default ''  -- '' or a file in the bike-photos bucket (<owner id>/<file>)
 );
 
 create table public.bookings (
@@ -1257,6 +1262,35 @@ create trigger motorcycles_guard
   before update on public.motorcycles
   for each row execute function public.guard_motorcycle_update();
 
+-- BEFORE INSERT/UPDATE OF photo_path on motorcycles: the photo must be a file
+-- the owner uploaded to their own folder in the bike-photos bucket.
+create or replace function public.check_motorcycle_photo()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  new.photo_path := coalesce(new.photo_path, '');
+  if new.photo_path = '' then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.photo_path = old.photo_path then
+    return new;
+  end if;
+  if split_part(new.photo_path, '/', 1) <> new.owner_id::text
+     or not exists (select 1 from storage.objects o
+                    where o.bucket_id = 'bike-photos' and o.name = new.photo_path) then
+    raise exception 'Upload the photo again';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger motorcycles_photo
+  before insert or update of photo_path on public.motorcycles
+  for each row execute function public.check_motorcycle_photo();
+
 
 -- AFTER INSERT on notifications: ping the send-notification-email Edge Function
 -- once per statement. pg_net sends the request after commit; errors never
@@ -2250,6 +2284,7 @@ revoke execute on function public.prepare_booking()               from public, a
 revoke execute on function public.guard_booking_update()          from public, anon, authenticated;
 revoke execute on function public.after_booking_change()          from public, anon, authenticated;
 revoke execute on function public.guard_motorcycle_update()       from public, anon, authenticated;
+revoke execute on function public.check_motorcycle_photo()        from public, anon, authenticated;
 revoke execute on function public.ping_email_sender()             from public, anon, authenticated;
 revoke execute on function public.claim_pending_emails(integer)   from public, anon, authenticated;
 revoke execute on function public.shop_closed_weekdays()           from public, anon, authenticated;
@@ -2707,6 +2742,31 @@ create policy "chat photos delete" on storage.objects
     and owner_id = (select auth.uid())::text
     and not exists (select 1 from public.booking_messages m where m.image_path = name)
   );
+
+-- Storage: motorcycle photos in the private bike-photos bucket, <owner id>/<file>.
+-- Owners write in their own folder; whoever can read the motorcycle (owner,
+-- staff, assigned mechanic; motorcycles RLS) reads its photo.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('bike-photos', 'bike-photos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+create policy "bike photos read" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'bike-photos'
+    and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or exists (select 1 from public.motorcycles m where m.photo_path = objects.name)
+    )
+  );
+
+create policy "bike photos insert" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'bike-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create policy "bike photos delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'bike-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 
 
