@@ -2,10 +2,8 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { logout } from '../lib/auth';
-import { changeAvatar, removeAvatar } from '../lib/avatar';
 import { confirmAction } from '../lib/confirm';
 import { MIN_PASSWORD } from '../lib/constants';
-import { formatPhone, normalizePhone } from '../lib/format';
 import { callFunction } from '../lib/functions';
 import { LANGUAGES, setLang, t, useLang } from '../lib/i18n';
 import type { LegalDoc } from '../lib/legal';
@@ -17,6 +15,7 @@ import { Banner } from './Banner';
 import { Button } from './Button';
 import { Card } from './Card';
 import { Chip } from './Chip';
+import { EditProfileSheet } from './EditProfileSheet';
 import { LegalSheet } from './LegalSheet';
 import { ListGroup, ListRow } from './List';
 import { getThemePref, setThemePref, THEME_PREFS } from './scheme';
@@ -44,9 +43,7 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
   const lang = useLang();
 
   const isWorker = isStaff || isMechanic;
-  const [nameInput, setNameInput] = useState(profile.full_name);
-  const [phoneInput, setPhoneInput] = useState(formatPhone(profile.phone));
-  const [addressInput, setAddressInput] = useState(profile.address);
+  const [editing, setEditing] = useState(false); // the Edit profile sheet is open
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [msg, setMsg] = useState<Flash | null>(null);
@@ -57,35 +54,7 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
   const [deleting, setDeleting] = useState(false); // the delete-account form is open
   const [deleteWord, setDeleteWord] = useState('');
 
-  const saveName = async () => {
-    if (working) return;
-    const n = nameInput.trim();
-    if (n.length < 2) return setMsg({ type: 'error', text: t('Enter your full name.') });
-    setWorking(true);
-    const { error } = await supabase.rpc('update_my_name', { new_name: n });
-    setWorking(false);
-    if (error) return setMsg({ type: 'error', text: error.message });
-    setMsg({ type: 'ok', text: t('Name updated.') });
-    onProfileUpdated();
-    sync();
-  };
-
-  const contactChanged = normalizePhone(phoneInput) !== profile.phone || addressInput.trim() !== profile.address;
   const missingContact = !isWorker && (!profile.phone || !profile.address);
-
-  const saveContact = async () => {
-    if (working) return;
-    const phone = normalizePhone(phoneInput);
-    if (phone === null) return setMsg({ type: 'error', text: t('Enter a valid mobile number, e.g. 0917 123 4567.') });
-    setWorking(true);
-    const { error } = await supabase.rpc('update_my_contact', { new_phone: phone, new_address: addressInput.trim() });
-    setWorking(false);
-    if (error) return setMsg({ type: 'error', text: error.message });
-    setPhoneInput(formatPhone(phone));
-    setMsg({ type: 'ok', text: t('Contact details updated.') });
-    onProfileUpdated();
-    sync();
-  };
 
   const savePassword = async () => {
     if (working) return;
@@ -98,33 +67,6 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
     setNewPw('');
     setConfirmPw('');
     setMsg({ type: 'ok', text: t('Password changed.') });
-  };
-
-  const pickPhoto = async () => {
-    if (working) return;
-    setWorking(true);
-    try {
-      if (await changeAvatar(profile.id, profile.avatar_path)) {
-        setMsg({ type: 'ok', text: t('Profile photo updated.') });
-        onProfileUpdated();
-      }
-    } catch (e) {
-      setMsg({ type: 'error', text: e instanceof Error ? e.message : t('Could not upload the photo.') });
-    }
-    setWorking(false);
-  };
-
-  const dropPhoto = async () => {
-    if (working || !(await confirmAction(t('Remove profile photo?'), t('Your initials will show instead.'), t('Remove'), true))) return;
-    setWorking(true);
-    try {
-      await removeAvatar(profile.avatar_path);
-      setMsg({ type: 'ok', text: t('Profile photo removed.') });
-      onProfileUpdated();
-    } catch (e) {
-      setMsg({ type: 'error', text: e instanceof Error ? e.message : t('Could not remove the photo.') });
-    }
-    setWorking(false);
   };
 
   const deleteAccount = async () => {
@@ -154,22 +96,18 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
   return (
     <Sheet visible={visible} title={t('Profile')} onClose={onClose}>
       <View style={p.identity}>
-        <Pressable onPress={pickPhoto} disabled={working} accessibilityRole="button" accessibilityLabel={t('Change profile photo')} style={({ pressed }) => pressed && { opacity: 0.8 }}>
+        <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel={t('Edit profile')} style={({ pressed }) => pressed && { opacity: 0.8 }}>
           <Avatar name={profile.full_name} path={profile.avatar_path} size={84} />
           <View style={p.cameraBadge}>
-            <Ionicons name="camera" size={14} color={colors.onPrimary} />
+            <Ionicons name="camera" size={14} color={colors.onAccent} />
           </View>
         </Pressable>
-        {!!profile.avatar_path && (
-          <Pressable onPress={dropPhoto} disabled={working} hitSlop={8} accessibilityRole="button">
-            <Text style={p.photoLink}>{t('Remove photo')}</Text>
-          </Pressable>
-        )}
         <Text style={p.name}>{profile.full_name}</Text>
         <Text style={p.email}>{profile.email}</Text>
         <View style={p.role}>
           <Text style={p.roleText}>{t(ROLE_LABEL[profile.role])}</Text>
         </View>
+        <Button title={t('Edit profile')} icon="create-outline" variant="outline" onPress={() => setEditing(true)} style={{ marginTop: spacing.md }} />
       </View>
 
       <View style={p.stats}>
@@ -240,39 +178,6 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
         <Text style={p.hint}>{t('System follows your phone’s light or dark setting.')}</Text>
       </Section>
 
-      <Section title={t('Name')}>
-        <Card>
-          <TextField value={nameInput} onChangeText={setNameInput} placeholder={t('Full name')} accessibilityLabel={t('Full name')} autoCapitalize="words" maxLength={60} />
-          <Button title={t('Save name')} variant="outline" disabled={working || nameInput.trim() === profile.full_name} onPress={saveName} />
-        </Card>
-      </Section>
-
-      <Section title={t('Contact details')}>
-        <Card>
-          <TextField
-            label={t('Mobile number')}
-            icon="call-outline"
-            value={phoneInput}
-            onChangeText={setPhoneInput}
-            placeholder="0917 123 4567"
-            keyboardType="phone-pad"
-            autoComplete="tel"
-            maxLength={16}
-          />
-          <TextField
-            label={t('Address')}
-            icon="home-outline"
-            value={addressInput}
-            onChangeText={setAddressInput}
-            placeholder={t('House no., street, barangay, city')}
-            autoCapitalize="words"
-            autoComplete="street-address"
-            maxLength={200}
-          />
-          <Button title={t('Save contact details')} variant="outline" disabled={working || !contactChanged} onPress={saveContact} />
-        </Card>
-      </Section>
-
       <Section title={t('Password')}>
         <Card>
           <TextField
@@ -337,6 +242,18 @@ export function ProfilePanel({ ctx, visible, onClose, canSwitch, viewAs, onSwitc
           </Pressable>
         ))}
 
+      {editing && (
+        <EditProfileSheet
+          profile={profile}
+          requireContact={!isWorker}
+          onClose={() => setEditing(false)}
+          onSaved={(text) => {
+            if (text) setMsg({ type: 'ok', text });
+            onProfileUpdated();
+            sync();
+          }}
+        />
+      )}
       <LegalSheet doc={legal} onClose={() => setLegal(null)} />
       {showAudit && <AuditLogSheet ctx={ctx} onClose={() => setShowAudit(false)} />}
     </Sheet>
@@ -358,7 +275,6 @@ const p = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  photoLink: { ...type.caption, color: colors.accentInk, fontWeight: '600', marginTop: spacing.sm },
   name: { ...type.title, marginTop: spacing.smd, textAlign: 'center' },
   email: { ...type.subhead, marginTop: 2, textAlign: 'center' },
   role: { marginTop: spacing.sm, paddingHorizontal: spacing.smd, paddingVertical: 3, borderRadius: radius.full, backgroundColor: colors.soft },

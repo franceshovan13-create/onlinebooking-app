@@ -3,7 +3,7 @@ export type Role = 'customer' | 'staff' | 'mechanic';
 export type Screen = 'home' | 'book' | 'track' | 'history' | 'garage' | 'overview' | 'jobs' | 'services' | 'customers';
 
 export type Profile = { id: string; email: string; full_name: string; role: Role; phone: string; address: string; avatar_path: string }; // avatar_path: '' or a file in the avatars bucket
-export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number };
+export type Motorcycle = { id: string; owner_id: string; model: string; plate: string; odometer: number; next_service_km: number; photo_path: string }; // photo_path: '' or a file in the bike-photos bucket
 export type Service = { id: string; title: string; price: number; active: boolean };
 export type Day = { key: string; month: string; num: number; weekday: string };
 
@@ -131,6 +131,29 @@ export type Message = {
   read_at: string | null;
 };
 
+// A problem on a motorcycle: a concern the rider reported from the Garage, or a
+// finding logged by the shop. status: open (needs attention) -> scheduled
+// (linked to a booking) -> resolved. photo_path: '' or a file in bike-photos
+// (in demo mode, 'local:<uri>' for a photo that was never uploaded).
+export type IssueSource = 'rider' | 'shop';
+export type IssueStatus = 'open' | 'scheduled' | 'resolved';
+export type IssueCategory = 'engine' | 'brakes' | 'tires' | 'electrical' | 'fluids' | 'chain' | 'other';
+export type BikeIssue = {
+  id: string;
+  motorcycle_id: string;
+  source: IssueSource;
+  category: IssueCategory;
+  title: string;
+  details: string;
+  status: IssueStatus;
+  photo_path: string;
+  booking_id: string | null;
+  reported_by: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+};
+
 // A customer waiting for a full time slot to open.
 export type WaitlistEntry = { id: string; customer_id: string; service_date: string; time_slot: string; created_at: string };
 
@@ -151,6 +174,10 @@ export type TakenSlot = { service_date: string; time_slot: string };
 export type Closure = { day: string; reason: string }; // a one-off closed day (holiday)
 export type Flash = { type: 'error' | 'ok'; text: string };
 
+// Booking a repair for a motorcycle's issues (Garage -> Book).
+export type BookFor = { bikeId: string; issueIds: string[] };
+export type GoOptions = { serviceId?: string; bookingId?: string; bookFor?: BookFor };
+
 // Everything a screen needs, passed down from AppShell as one prop.
 export type AppCtx = {
   profile: Profile;
@@ -169,14 +196,18 @@ export type AppCtx = {
   photos: BookingPhoto[]; // job photos on the bookings this user can see
   promos: PromoCode[]; // staff only (empty for others)
   waitlist: WaitlistEntry[]; // this customer's upcoming waitlist entries
+  issues: BikeIssue[]; // issues on the motorcycles this user can see
+  issuesDemo: boolean; // the bike_issues table is missing: issues are sample data kept on this device
   activeBookings: Booking[];
   completedBookings: Booking[];
   closedBookings: Booking[]; // completed, cancelled and no-show
   sync: () => Promise<void>;
   say: (type: 'error' | 'ok', text: string) => void;
-  go: (screen: Screen, opts?: { serviceId?: string; bookingId?: string }) => void;
+  go: (screen: Screen, opts?: GoOptions) => void;
   openNotices: () => void; // opens the notifications panel (same as the bell)
   openThread: (bookingId: string) => void; // opens a booking's conversation
+  scrollTop: () => void; // scrolls the current tab back to the top (in-tab page changes)
   bookServiceId: string | null; // service picked from Home's quick book, preselected in BookScreen
+  bookFor: BookFor | null; // motorcycle (and issues) picked in the Garage, preselected in BookScreen
   focusBookingId: string | null; // booking to open on arrival (e.g. from a notification)
 };

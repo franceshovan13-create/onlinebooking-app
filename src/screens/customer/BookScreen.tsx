@@ -11,6 +11,7 @@ import { t } from '../../lib/i18n';
 import { closedDays, dayKeyFromToday, fullDays, slotLabel } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
 import { discountOn, loyaltyProgress, termsText } from '../../lib/discount';
+import { issueNotes, NOTES_MAX, scheduleIssues } from '../../lib/issues';
 import type { AppCtx, PromoTerms, Service } from '../../lib/types';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
@@ -55,32 +56,57 @@ function Option({ selected, onPress, multi, children }: { selected: boolean; onP
   );
 }
 
+// The Garage issues this booking is for, with a link to book without them.
+function LinkedIssues({ count, titles, onUnlink }: { count: number; titles?: string[]; onUnlink: () => void }) {
+  return (
+    <View style={w.linked}>
+      <Ionicons name="construct-outline" size={18} color={colors.accentInk} />
+      <View style={{ flex: 1 }}>
+        <Text style={w.linkedTitle}>{count === 1 ? t('Booking for 1 reported issue') : t('Booking for {n} reported issues', { n: count })}</Text>
+        <Text style={w.linkedText} numberOfLines={3}>
+          {titles?.length ? titles.join(' · ') : t('Your issue details are already in the notes below. Add anything else the mechanic should know.')}
+        </Text>
+      </View>
+      <Pressable onPress={onUnlink} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Book without linking the issues')}>
+        <Text style={w.linkedRemove}>{t('Unlink')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 // Customer: Book a repair. One step at a time with a progress bar on top.
 export function BookScreen({ ctx }: { ctx: AppCtx }) {
-  const { bikes, services, takenSlots, closures, waitlist, bookServiceId, bookings, settings, profile, say, sync, go } = ctx;
+  const { bikes, services, takenSlots, closures, waitlist, bookServiceId, bookFor, issues, bookings, settings, profile, say, sync, go } = ctx;
+
+  // From the Garage: the motorcycle comes preselected and its open issues fill the notes.
+  const forBike = bookFor && bikes.some((b) => b.id === bookFor.bikeId) ? bookFor.bikeId : null;
+  const [linked, setLinked] = useState(() => issues.filter((i) => forBike && bookFor?.issueIds.includes(i.id) && i.motorcycle_id === forBike && i.status === 'open'));
 
   // earliest = tomorrow, latest = MAX_ADVANCE_DAYS from today
   const minKey = dayKeyFromToday(1);
   const maxKey = dayKeyFromToday(MAX_ADVANCE_DAYS);
 
-  const [pickedBike, setSelBike] = useState<string | null>(null);
+  const [pickedBike, setSelBike] = useState<string | null>(forBike);
   // The service picked from Home's quick book starts selected.
   const [selServices, setSelServices] = useState<Service[]>(() => services.filter((s) => s.id === bookServiceId && s.active));
   const [selDate, setSelDate] = useState<string | null>(null);
   const [selTime, setSelTime] = useState<string | null>(null);
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(() => (linked.length ? issueNotes(linked) : ''));
   const [promoInput, setPromoInput] = useState('');
   const [promo, setPromo] = useState<PromoTerms | null>(null);
   const [promoError, setPromoError] = useState('');
   const [checkingPromo, setCheckingPromo] = useState(false);
   const [working, setWorking] = useState(false);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(forBike ? 1 : 0); // the motorcycle is already chosen
   // which way the last step change went: content drifts in from the right going forward, from the left going back
   const [dir, setDir] = useState<0 | 1 | -1>(0);
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   // the only motorcycle is selected automatically
   const selBike = pickedBike ?? (bikes.length === 1 ? bikes[0].id : null);
+  // Issues only stay linked while their motorcycle is the one being booked.
+  const linkedIssues = linked.filter((i) => i.motorcycle_id === selBike);
+  const unlink = () => setLinked([]);
 
   const goTo = (i: number) => {
     setDir(i > step ? 1 : -1);
@@ -145,7 +171,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
   const confirmBooking = async () => {
     if (working || !selBike || selServices.length === 0 || !selDate || !selTime) return;
     setWorking(true);
-    const { error } = await supabase.from('bookings').insert({
+    const { data: created, error } = await supabase.from('bookings').insert({
       motorcycle_id: selBike,
       service_id: selServices[0].id, // the database fills names and prices from the services list
       services: selServices.map((s) => ({ id: s.id })),
@@ -153,7 +179,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       time_slot: selTime,
       notes: notes.trim(),
       discount_code: promo?.code ?? '',
-    });
+    }).select('id').single();
     setWorking(false);
 
     if (error && /promo code/i.test(error.message)) {
@@ -169,9 +195,19 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       await sync();
       return;
     }
+    // The Garage issues this booking is for are now Scheduled.
+    let issueError = '';
+    if (created && linkedIssues.length) {
+      try {
+        await scheduleIssues(linkedIssues.map((i) => i.id), created.id);
+      } catch (e) {
+        issueError = e instanceof Error ? e.message : String(e);
+      }
+    }
     await sync();
     go('track');
-    say('ok', t('Booking confirmed.'));
+    if (issueError) say('error', t('Booking confirmed, but the issues could not be marked as scheduled: {error}', { error: issueError }));
+    else say('ok', linkedIssues.length ? t('Booking confirmed. The issues are now marked as scheduled.') : t('Booking confirmed.'));
   };
 
   const onNext = () => {
@@ -212,6 +248,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
       case 'service':
         return (
           <View>
+            {linkedIssues.length > 0 && <LinkedIssues count={linkedIssues.length} titles={linkedIssues.map((i) => i.title)} onUnlink={unlink} />}
             {bookableServices.length === 0 && <Text style={w.helper}>{t('No services are available right now. Please check back soon.')}</Text>}
             {bookableServices.map((item) => (
               <Option key={item.id} multi selected={isPicked(item)} onPress={() => toggleService(item)}>
@@ -265,16 +302,19 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
 
       case 'notes':
         return (
-          <TextField
-            placeholder={t('e.g. Strange noise when braking')}
-            accessibilityLabel={t('Notes for the mechanic')}
-            value={notes}
-            onChangeText={setNotes}
-            multiline
-            maxLength={300}
-            hint={`${notes.length}/300`}
-            inputStyle={{ minHeight: 140 }}
-          />
+          <View>
+            {linkedIssues.length > 0 && <LinkedIssues count={linkedIssues.length} onUnlink={unlink} />}
+            <TextField
+              placeholder={t('e.g. Strange noise when braking')}
+              accessibilityLabel={t('Notes for the mechanic')}
+              value={notes}
+              onChangeText={setNotes}
+              multiline
+              maxLength={NOTES_MAX}
+              hint={`${notes.length}/${NOTES_MAX}`}
+              inputStyle={{ minHeight: 140 }}
+            />
+          </View>
         );
 
       case 'review':
@@ -287,6 +327,7 @@ export function BookScreen({ ctx }: { ctx: AppCtx }) {
             <InfoRow label={t('Date')} value={selDate ? labelFromKey(selDate) : '-'} />
             <InfoRow label={t('Time')} value={selTime ? slotLabel(selTime) : '-'} />
             {!!notes.trim() && <InfoRow label={t('Notes')} value={notes.trim()} />}
+            {linkedIssues.length > 0 && <InfoRow label={t('Garage issues')} value={t('{n} will be marked as scheduled', { n: linkedIssues.length })} />}
             {promo && <InfoRow label={t('Promo {code} ({rate})', { code: promo.code, rate: termsText(promo) })} value={`−${peso(promoOff)}`} />}
             <View style={w.totalRow}>
               <Text style={w.totalLabel}>{t('Estimated total')}</Text>
@@ -424,6 +465,10 @@ const w = StyleSheet.create({
   promoApplied: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.smd, borderRadius: radius.md, backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentLine },
   promoText: { ...type.label, flex: 1 },
   promoRemove: { ...type.label, color: colors.dangerInk },
+  linked: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.smd, padding: spacing.smd, marginBottom: spacing.md, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentLine },
+  linkedTitle: type.label,
+  linkedText: { ...type.caption, color: colors.sub, marginTop: 2 },
+  linkedRemove: { ...type.label, color: colors.accentInk },
   discountNote: { ...type.caption, marginTop: spacing.smd },
   total: type.title,
   bottom: {

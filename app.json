@@ -45,8 +45,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "MotoCare uses your photos so you can choose a profile picture and attach photos to repair jobs.",
-          "cameraPermission": "MotoCare uses the camera so the shop can photograph your motorcycle and worn parts during a repair.",
+          "photosPermission": "MotoCare uses your photos so you can choose a profile picture, add photos of your motorcycles and attach photos to repair jobs.",
+          "cameraPermission": "MotoCare uses the camera so you can take a profile picture or a photo of your motorcycle, and so the shop can photograph worn parts during a repair.",
           "microphonePermission": false
         }
       ]

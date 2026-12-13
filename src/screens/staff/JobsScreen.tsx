@@ -22,6 +22,7 @@ import { JobDiscount } from './JobDiscount';
 import { RescheduleSheet } from '../shared/RescheduleSheet';
 import { JobItems } from './JobItems';
 import { JobPhotos } from '../../ui/JobPhotos';
+import { JobIssues } from '../../ui/BikeIssues';
 import { photosOf } from '../../lib/photos';
 import { WalkInSheet } from './WalkInSheet';
 
@@ -342,6 +343,12 @@ export function JobsScreen({ ctx }: { ctx: AppCtx }) {
             {(isStaff || !!b.discount_kind) && (
               <Panel title="Discount" hint="One per job">
                 <JobDiscount booking={b} items={itemsOf(items, b.id)} ctx={ctx} />
+              </Panel>
+            )}
+
+            {!isWalkIn(b) && (
+              <Panel title="Bike issues" hint="Rider concerns and shop findings">
+                <JobIssues booking={b} ctx={ctx} />
               </Panel>
             )}
 
