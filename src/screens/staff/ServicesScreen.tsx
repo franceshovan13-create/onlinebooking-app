@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { confirmAction } from '../../lib/confirm';
-import { CLOSED_WEEKDAYS, WEEKDAYS } from '../../lib/constants';
+import { CLOSED_WEEKDAYS, ALL_SLOTS, WEEKDAYS } from '../../lib/constants';
 import { labelFromKey, peso } from '../../lib/format';
 import { closedDays, dayKeyFromToday } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
@@ -10,11 +10,13 @@ import { Button, ButtonRow } from '../../ui/Button';
 import { CalendarPicker } from '../../ui/CalendarPicker';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
+import { IconButton } from '../../ui/IconButton';
 import { ListGroup, ListRow } from '../../ui/List';
 import { ScreenHeader } from '../../ui/ScreenHeader';
 import { Section } from '../../ui/Section';
 import { Badge } from '../../ui/StatusBadge';
 import { TextField } from '../../ui/TextField';
+import { DiscountSettings } from './DiscountSettings';
 import { colors, spacing, type } from '../../ui/theme';
 
 type Edit = { title: string; price: string };
@@ -31,7 +33,7 @@ const makeId = (title: string) =>
 
 // Staff tab: Services & prices, plus the days the shop is closed
 export function ServicesScreen({ ctx }: { ctx: AppCtx }) {
-  const { services, closures, activeBookings, say, sync } = ctx;
+  const { services, closures, activeBookings, settings, say, sync } = ctx;
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [newTitle, setNewTitle] = useState('');
   const [newPrice, setNewPrice] = useState('');
@@ -108,6 +110,14 @@ export function ServicesScreen({ ctx }: { ctx: AppCtx }) {
     }
   };
 
+  // Bikes the shop takes per time slot (1-10; the database enforces the range).
+  const capacity = settings.slot_capacity;
+  const setCapacity = (n: number) =>
+    run(
+      () => supabase.from('shop_settings').update({ slot_capacity: n, updated_at: new Date().toISOString() }).eq('id', true),
+      n === 1 ? 'One bike per time slot.' : `Up to ${n} bikes per time slot.`
+    );
+
   const removeClosure = (c: Closure) =>
     run(() => supabase.from('shop_closures').delete().eq('day', c.day), `Open again on ${labelFromKey(c.day)}.`);
 
@@ -116,7 +126,25 @@ export function ServicesScreen({ ctx }: { ctx: AppCtx }) {
 
   return (
     <View>
-      <ScreenHeader title="Services & prices" subtitle="Prices apply to new bookings right away; existing bookings keep theirs. Closed days are at the bottom." />
+      <ScreenHeader title="Services & prices" subtitle="Prices apply to new bookings right away; existing bookings keep theirs. Slot capacity and discounts are at the top, closed days at the bottom." />
+
+      <Section title="Bikes per time slot">
+        <Card>
+          <View style={v.capRow}>
+            <IconButton icon="remove" tone="outline" disabled={working || capacity <= 1} onPress={() => setCapacity(capacity - 1)} accessibilityLabel="One fewer bike per time slot" />
+            <View style={v.capMid}>
+              <Text style={v.capValue}>{capacity}</Text>
+              <Text style={v.capLabel}>{capacity === 1 ? 'bike at a time' : 'bikes at a time'}</Text>
+            </View>
+            <IconButton icon="add" tone="outline" disabled={working || capacity >= 10} onPress={() => setCapacity(capacity + 1)} accessibilityLabel="One more bike per time slot" />
+          </View>
+          <Text style={v.helper}>
+            How many motorcycles can be booked for the same time, for example one per bay or mechanic. Up to {capacity * ALL_SLOTS.length} bookings a day. Lowering it keeps existing bookings.
+          </Text>
+        </Card>
+      </Section>
+
+      <DiscountSettings ctx={ctx} />
 
       <Section title="Add a service">
         <Card>
@@ -224,4 +252,8 @@ const v = StyleSheet.create({
   hidden: { backgroundColor: colors.bg },
   helper: { ...type.subhead, marginBottom: spacing.smd },
   link: { ...type.label, color: colors.accentInk },
+  capRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.smd },
+  capMid: { alignItems: 'center' },
+  capValue: type.display,
+  capLabel: type.caption,
 });

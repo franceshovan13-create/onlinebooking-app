@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, TIME_SLOTS } from '../../lib/constants';
+import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, ALL_SLOTS } from '../../lib/constants';
 import { labelFromKey } from '../../lib/format';
 import { closedDays, dayKeyFromToday, fullDays } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
@@ -12,6 +12,7 @@ import { Section } from '../../ui/Section';
 import { Sheet } from '../../ui/Sheet';
 import { TimeSlotGrid } from '../../ui/TimeSlotGrid';
 import { spacing, type } from '../../ui/theme';
+import { t } from '../../lib/i18n';
 
 // Move a pending booking to another date and time. Customers can pick from
 // tomorrow, staff from today. Mount it only while open so it starts fresh.
@@ -29,7 +30,7 @@ export function RescheduleSheet({ booking, ctx, onClose }: { booking: Booking; c
   // This booking's own slot counts as free, so it can move within the same day.
   const taken = takenSlots.filter((t) => !(t.service_date === booking.service_date && t.time_slot === booking.time_slot));
   const isTaken = (slot: string) => taken.some((t) => t.service_date === date && t.time_slot === slot);
-  const freeCount = date ? TIME_SLOTS.filter((t) => !isTaken(t)).length : 0;
+  const freeCount = date ? ALL_SLOTS.filter((t) => !isTaken(t)).length : 0;
   const unchanged = date === booking.service_date && time === booking.time_slot;
 
   const save = async () => {
@@ -39,18 +40,18 @@ export function RescheduleSheet({ booking, ctx, onClose }: { booking: Booking; c
     const { error: e } = await supabase.from('bookings').update({ service_date: date, time_slot: time }).eq('id', booking.id);
     setWorking(false);
     if (e) {
-      setError(e.code === '23505' ? 'Sorry, that time was just taken. Please choose another.' : e.message);
+      setError(e.code === '23505' ? t('Sorry, that time was just taken. Please choose another.') : e.message);
       setTime(null);
       await sync();
       return;
     }
-    say('ok', `${booking.ticket} moved to ${labelFromKey(date)}, ${time}.`);
+    say('ok', t('{ticket} moved to {when}.', { ticket: booking.ticket, when: `${labelFromKey(date)}, ${time}` }));
     await sync();
     onClose();
   };
 
   return (
-    <Sheet visible title="Reschedule" onClose={onClose}>
+    <Sheet visible title={t('Reschedule')} onClose={onClose}>
       <Text style={s.current}>
         {booking.ticket} · {booking.service_title}
       </Text>
@@ -60,7 +61,7 @@ export function RescheduleSheet({ booking, ctx, onClose }: { booking: Booking; c
 
       {!!error && <Banner type="error" text={error} style={{ marginTop: spacing.md }} />}
 
-      <Section title="New date" style={{ marginTop: spacing.mdl }}>
+      <Section title={t('New date')} style={{ marginTop: spacing.mdl }}>
         <CalendarPicker
           value={date}
           onChange={(key) => {
@@ -76,16 +77,16 @@ export function RescheduleSheet({ booking, ctx, onClose }: { booking: Booking; c
       </Section>
 
       {date && (
-        <Section title="New time">
+        <Section title={t('New time')}>
           <Text style={s.sub}>
-            {labelFromKey(date)} · {freeCount} of {TIME_SLOTS.length} times available
+            {labelFromKey(date)} · {freeCount} of {ALL_SLOTS.length} times available
           </Text>
           <TimeSlotGrid value={time} onChange={setTime} isTaken={isTaken} />
         </Section>
       )}
 
       <View style={{ marginTop: spacing.lg }}>
-        <Button title="Move booking" icon="calendar-outline" size="lg" block loading={working} disabled={!date || !time || unchanged} onPress={save} />
+        <Button title={t('Move booking')} icon="calendar-outline" size="lg" block loading={working} disabled={!date || !time || unchanged} onPress={save} />
         <Text style={s.hint}>{isStaff ? 'The customer is notified of the new time.' : 'The shop is notified of the new time.'}</Text>
       </View>
     </Sheet>

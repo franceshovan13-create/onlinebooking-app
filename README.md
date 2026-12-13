@@ -44,6 +44,39 @@ To make an account a staff account:
 update public.profiles set role = 'staff' where email = 'staff@motocare.com';
 ```
 
+## Edge Functions and outside services
+
+The Edge Functions live in `supabase/functions/`. Deploy each one from the
+Supabase dashboard or with `supabase functions deploy <name>`:
+
+| Function | JWT verification | Secrets |
+| --- | --- | --- |
+| `send-notification-email` | off | `GMAIL_USER`, `GMAIL_APP_PASSWORD` |
+| `delete-account` | on | none |
+| `create-payment` | on | `PAYMONGO_SECRET_KEY` |
+| `paymongo-webhook` | off | `PAYMONGO_WEBHOOK_SECRET`, optional `APP_WEB_ORIGINS` |
+
+**Online payment (PayMongo).** Create a PayMongo account and copy its secret
+key (`sk_test_...` while testing). Add a webhook for the event
+`checkout_session.payment.paid` pointing at
+`https://<project>.supabase.co/functions/v1/paymongo-webhook`, and save its
+signing secret (`whsk_...`) as `PAYMONGO_WEBHOOK_SECRET`. For the web app, set
+`APP_WEB_ORIGINS` to its address (for example `http://localhost:8081`) so
+PayMongo can send the browser back to it. Until the keys are set, "Pay online"
+tells customers to pay at the shop.
+
+**Google sign-in.** In Google Cloud, create an OAuth client (type "Web
+application") with the redirect URI
+`https://<project>.supabase.co/auth/v1/callback`. In Supabase, go to
+Authentication → Sign In / Providers → Google, enable it and paste the client
+ID and secret. Then go to Authentication → URL Configuration and add these
+redirect URLs: `motocare://auth`, the `exp://...` address Expo Go shows during
+development, and the web app's address.
+
+**Profile photos** go in the `avatars` Storage bucket, which the migration
+creates. The image picker is a native module, so after installing it you need
+a new development build (Expo Go already includes it).
+
 ## Team workflow
 
 - Work on your own branch: `git checkout -b feature/what-you-are-doing`

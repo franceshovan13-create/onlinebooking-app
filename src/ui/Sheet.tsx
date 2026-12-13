@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, type } from './theme';
+import { t } from '../lib/i18n';
 
 // A native sheet: slides up as an iOS page sheet; full screen on Android and web.
 // Use it for panels the user opens and dismisses (profile, notifications).
@@ -15,7 +16,7 @@ export function Sheet({ visible, title, onClose, children }: { visible: boolean;
             {title}
           </Text>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Close ${title.toLowerCase()}`}>
-            {({ pressed }) => <Text style={[s.done, pressed && { opacity: 0.6 }]}>Done</Text>}
+            {({ pressed }) => <Text style={[s.done, pressed && { opacity: 0.6 }]}>{t('Done')}</Text>}
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>

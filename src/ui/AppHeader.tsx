@@ -1,10 +1,12 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { t } from '../lib/i18n';
 import { Avatar } from './Avatar';
 import { IconButton } from './IconButton';
 import { colors, radius, spacing, type } from './theme';
 
 type Props = {
   name: string; // signed-in user, for the avatar initials
+  avatarPath?: string; // their profile photo, if any
   tag?: string; // role label next to the brand, e.g. Staff
   showBell: boolean;
   unread: number;
@@ -13,7 +15,7 @@ type Props = {
 };
 
 // Top bar: logo and brand (left), bell + profile (right).
-export function AppHeader({ name, tag, showBell, unread, onBell, onAvatar }: Props) {
+export function AppHeader({ name, avatarPath, tag, showBell, unread, onBell, onAvatar }: Props) {
   return (
     <View style={s.bar}>
       <View style={s.brandRow}>
@@ -31,7 +33,7 @@ export function AppHeader({ name, tag, showBell, unread, onBell, onAvatar }: Pro
           <IconButton
             icon="notifications-outline"
             onPress={onBell}
-            accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+            accessibilityLabel={unread > 0 ? t('Notifications, {n} unread', { n: unread }) : t('Notifications')}
           >
             {unread > 0 && (
               <View style={s.badge}>
@@ -40,8 +42,8 @@ export function AppHeader({ name, tag, showBell, unread, onBell, onAvatar }: Pro
             )}
           </IconButton>
         )}
-        <Pressable onPress={onAvatar} accessibilityRole="button" accessibilityLabel="Open profile" hitSlop={6} style={({ pressed }) => pressed && { opacity: 0.7 }}>
-          <Avatar name={name} size={36} />
+        <Pressable onPress={onAvatar} accessibilityRole="button" accessibilityLabel={t('Open profile')} hitSlop={6} style={({ pressed }) => pressed && { opacity: 0.7 }}>
+          <Avatar name={name} path={avatarPath} size={36} />
         </Pressable>
       </View>
     </View>

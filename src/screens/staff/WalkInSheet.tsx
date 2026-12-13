@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, SERVICE_INTERVAL_KM, TIME_SLOTS } from '../../lib/constants';
+import { CLOSED_WEEKDAYS, MAX_ADVANCE_DAYS, MAX_SERVICES, SERVICE_INTERVAL_KM, ALL_SLOTS } from '../../lib/constants';
 import { digitsOnly, formatPhone, labelFromKey, normalizePhone, peso } from '../../lib/format';
 import { closedDays, dayKeyFromToday, fullDays } from '../../lib/schedule';
 import { supabase } from '../../lib/supabase';
@@ -45,7 +45,7 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
   const [bikeOdo, setBikeOdo] = useState('');
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
-  const [service, setService] = useState<Service | null>(null);
+  const [picked, setPicked] = useState<Service[]>([]);
   const [date, setDate] = useState<string | null>(todayOpen ? minKey : null);
   const [time, setTime] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
@@ -72,10 +72,13 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
     : [];
 
   const isTaken = (slot: string) => takenSlots.some((t) => t.service_date === date && t.time_slot === slot);
-  const freeCount = date ? TIME_SLOTS.filter((t) => !isTaken(t)).length : 0;
+  const freeCount = date ? ALL_SLOTS.filter((t) => !isTaken(t)).length : 0;
 
   const motorcycleReady = who === 'guest' || (!!customer && !!bikeChoice);
-  const ready = (who === 'customer' ? !!customer : true) && motorcycleReady && !!service && !!date && !!time;
+  const ready = (who === 'customer' ? !!customer : true) && motorcycleReady && picked.length > 0 && !!date && !!time;
+  const total = picked.reduce((sum, x) => sum + Number(x.price), 0);
+  const toggleService = (x: Service) =>
+    setPicked((prev) => (prev.some((p) => p.id === x.id) ? prev.filter((p) => p.id !== x.id) : prev.length >= MAX_SERVICES ? prev : [...prev, x]));
 
   const pickCustomer = (p: Profile | null) => {
     setCustomer(p);
@@ -95,7 +98,7 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
   };
 
   const save = async () => {
-    if (working || !ready || !service || !date || !time) return;
+    if (working || !ready || picked.length === 0 || !date || !time) return;
     const problem = checkForm();
     if (problem) return setError(problem);
     setWorking(true);
@@ -132,7 +135,8 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
         walk_in_phone: who === 'guest' ? (normalizePhone(guestPhone) ?? '') : '',
         walk_in_bike: who === 'guest' ? bikeModel.trim() : '',
         walk_in_plate: who === 'guest' ? bikePlate.trim().toUpperCase() : '',
-        service_id: service.id,
+        service_id: picked[0].id, // the database fills names and prices from the services list
+        services: picked.map((x) => ({ id: x.id })),
         service_date: date,
         time_slot: time,
         notes: notes.trim(),
@@ -255,7 +259,7 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
         </Section>
       )}
 
-      <Section title="Service">
+      <Section title={`Services${picked.length ? ` (${picked.length} · ${peso(total)})` : ''}`}>
         <ListGroup>
           {services
             .filter((x) => x.active)
@@ -264,8 +268,8 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
                 key={x.id}
                 title={x.title}
                 value={peso(x.price)}
-                right={service?.id === x.id ? <Check /> : undefined}
-                onPress={() => setService(x)}
+                right={picked.some((p) => p.id === x.id) ? <Check /> : undefined}
+                onPress={() => toggleService(x)}
                 chevron={false}
               />
             ))}
@@ -290,7 +294,7 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
       {date && (
         <Section title="Time">
           <Text style={s.helper}>
-            {labelFromKey(date)} · {freeCount} of {TIME_SLOTS.length} times available
+            {labelFromKey(date)} · {freeCount} of {ALL_SLOTS.length} times available
           </Text>
           <TimeSlotGrid value={time} onChange={setTime} isTaken={isTaken} />
         </Section>
@@ -303,9 +307,12 @@ export function WalkInSheet({ ctx, onClose }: { ctx: AppCtx; onClose: () => void
       <Card>
         <InfoRow label="Customer" value={customerLabel} />
         <InfoRow label="Motorcycle" value={bikeLabel} />
-        <InfoRow label="Service" value={service?.title ?? '-'} />
+        {picked.length === 0 && <InfoRow label="Services" value="-" />}
+        {picked.map((x) => (
+          <InfoRow key={x.id} label={x.title} value={peso(x.price)} />
+        ))}
         <InfoRow label="Schedule" value={date && time ? `${labelFromKey(date)}, ${time}` : '-'} />
-        <InfoRow label="Estimated total" value={service ? peso(service.price) : '-'} strong />
+        <InfoRow label="Estimated total" value={picked.length ? peso(total) : '-'} strong />
       </Card>
 
       <View style={{ marginTop: spacing.lg }}>
